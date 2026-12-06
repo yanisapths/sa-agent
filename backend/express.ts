@@ -2,6 +2,7 @@ import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import { config } from "./config";
+import { closePostgres } from "./database/postgres";
 import { assertDeploymentSafe } from "./internal/deployment";
 import { errorHandler } from "./middleware/errorHandler";
 import { chat } from "./routes/chat";
@@ -51,5 +52,29 @@ try {
 const onListen = () => {
   console.log(`REST API listening on http://${config.host || "localhost"}:${config.port}`);
 };
-if (config.host) app.listen(config.port, config.host, onListen);
-else app.listen(config.port, onListen);
+const server = config.host
+  ? app.listen(config.port, config.host, onListen)
+  : app.listen(config.port, onListen);
+
+let shuttingDown = false;
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received; draining HTTP connections`);
+
+  const forceExit = setTimeout(() => {
+    console.error("Graceful shutdown timed out");
+    process.exit(1);
+  }, 80_000);
+  forceExit.unref();
+
+  server.close(async (error) => {
+    await closePostgres();
+    clearTimeout(forceExit);
+    if (error) console.error("HTTP server shutdown failed", error);
+    process.exit(error ? 1 : 0);
+  });
+}
+
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+process.once("SIGINT", () => void shutdown("SIGINT"));

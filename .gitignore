@@ -238,3 +238,6 @@ graphify-out/
 # Cursor
 .cursor/
 .sa
+
+# Deployment bind mount
+/deploy/workspaces/

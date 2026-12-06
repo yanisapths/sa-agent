@@ -1,6 +1,8 @@
 import type { Response } from "express";
 import type { ChatArtifact } from "../../contract/chat-response";
 
+const SSE_HEARTBEAT_MS = 20_000;
+
 export type StepStatus =
   | "queued"
   | "running"
@@ -65,6 +67,18 @@ export function openSse(res: Response): void {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders?.();
+
+  // SSE comments are ignored by clients but keep quiet model/tool calls alive
+  // through reverse proxies. Tie the timer to the response to avoid leaks.
+  res.write(": connected\n\n");
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) res.write(": heartbeat\n\n");
+  }, SSE_HEARTBEAT_MS);
+  heartbeat.unref?.();
+
+  const stopHeartbeat = () => clearInterval(heartbeat);
+  res.once("close", stopHeartbeat);
+  res.once("finish", stopHeartbeat);
 }
 
 export function writeSse(res: Response, event: ChatSseEvent): void {

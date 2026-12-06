@@ -17,6 +17,10 @@ Same tools and memory. Different runtimes. See
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 for how they are wired.
 
+For the quota-bounded OCI Always Free + Vercel Hobby deployment, follow
+[`OCI_DEPLOYMENT.md`](OCI_DEPLOYMENT.md). It deliberately disables Chroma and
+other paid or trial-only infrastructure.
+
 ## Prerequisites
 
 - [Bun](https://bun.sh) (backend, MCP servers, ingestion)

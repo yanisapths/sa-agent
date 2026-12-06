@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.DS_Store
+.claude
+.cursor
+.sa
+coverage
+dist
+node_modules
+tmp
+*.log
+*.tsbuildinfo
+**/*.test.ts
+agents/evaluators
