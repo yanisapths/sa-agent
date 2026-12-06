@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Folder,
   FolderGit2,
+  LogOut,
   MessageSquare,
   PanelLeft,
   Plus,
@@ -15,6 +16,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useTheme } from "@/components/theme-provider";
+import { useAuth } from "@/features/auth/AuthProvider";
 import { useChatHistory } from "@/features/chats/ChatHistoryProvider";
 import { ProductSwitcher } from "@/features/product/ProductSwitcher";
 import { useProduct } from "@/features/product/ProductProvider";
@@ -55,6 +57,8 @@ export function AppSidebar({ isExpanded, onToggle }: AppSidebarProps) {
     remove: removeChat,
   } = useChatHistory();
   const { active } = useProduct();
+  const { session, signOut } = useAuth();
+  const email = session?.user.email ?? null;
   const [addOpen, setAddOpen] = useState(false);
   const wordmark =
     theme === "dark" ? "/assets/logo-dark.svg" : "/assets/logo-light.svg";
@@ -367,6 +371,26 @@ export function AppSidebar({ isExpanded, onToggle }: AppSidebarProps) {
           })}
         </div>
       </div>
+
+      {email ? (
+        <div className="flex items-center gap-1 border-t border-sidebar-border px-3 py-2">
+          {isExpanded ? (
+            <span className="min-w-0 flex-1 truncate text-[11px] text-muted" title={email}>
+              {email}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-sidebar-foreground hover:bg-sidebar-accent"
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {isExpanded ? "Sign out" : null}
+          </button>
+        </div>
+      ) : null}
 
       <AddFolderDialog
         open={addOpen}

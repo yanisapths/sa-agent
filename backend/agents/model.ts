@@ -1,8 +1,14 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { LLMResult } from "@langchain/core/outputs";
+import { ChatAnthropic } from "@langchain/anthropic";
 import { ChatOpenAI } from "@langchain/openai";
 import { initChatModel } from "langchain";
 import { config } from "../config";
+import {
+  credentialForFetch,
+  currentGateway,
+  type GatewayCredential,
+} from "../internal/gateway/credential";
 import { currentLlmSession } from "../internal/gateway/session";
 
 /**
@@ -15,15 +21,17 @@ import { currentLlmSession } from "../internal/gateway/session";
  * flag: one phase can stay on a local coder while the rest go through Bifrost.
  */
 export function resolveModel(id: string): string | BaseChatModel {
+  if (id.startsWith("anthropic:")) return anthropicModel(id);
   if (!isGatewayModel(id)) return id;
 
-  if (!config.bifrost.enabled) {
+  const userKey = currentGateway();
+  if (!config.bifrost.enabled && !userKey) {
     throw new Error(
       `Model "${id}" is a gateway id but BIFROST_BASE_URL is not set. ` +
         `Set it, or use a direct provider id like "anthropic:claude-haiku-4-5".`,
     );
   }
-  if (!config.bifrost.apiKey) {
+  if (!config.bifrost.apiKey && !userKey) {
     throw new Error("BIFROST_BASE_URL is set but BIFROST_API_KEY is missing.");
   }
 
@@ -63,10 +71,10 @@ export function gatewayModel(id: string): ChatOpenAI {
      * would switch some model names over to the Responses API and 404.
      */
     useResponsesApi: false,
-    /** Unused by the gateway, but the client refuses to start without one. */
-    apiKey,
+    /** The real key is applied in `gatewayFetch`. The client refuses to start without one. */
+    apiKey: apiKey || "session",
     configuration: {
-      baseURL: gatewayUrl(),
+      baseURL: config.bifrost.baseUrl ? gatewayUrl() : "https://gateway.invalid/v1",
       /**
        * Headers go on in `gatewayFetch`, not `defaultHeaders`: LangChain
        * overwrites `User-Agent` there with its own, which is what Cloudflare
@@ -95,20 +103,45 @@ export function gatewayHeaders(): Record<string, string> {
  * The virtual key goes in its own header, and the User-Agent has to be one
  * Cloudflare does not recognise as an SDK.
  */
+function wireCredential(cred: GatewayCredential): { header: string; value: string; baseUrl?: string } {
+  if (cred.provider === "bifrost") {
+    return { header: "x-bf-vk", value: cred.apiKey, baseUrl: cred.baseUrl };
+  }
+  return {
+    header: "Authorization",
+    value: `Bearer ${cred.apiKey.replace(/^Bearer\s+/i, "")}`,
+    baseUrl: cred.baseUrl,
+  };
+}
+
 function authorize(input: string | URL | Request, init?: RequestInit): Headers {
   const source =
     init?.headers ?? (input instanceof Request ? input.headers : undefined);
   const headers = new Headers(source);
-  const { apiKey, authHeader, userAgent } = config.bifrost;
+  const cred = credentialForFetch(requestBodyText(init?.body));
+  const user = cred && cred.provider !== "anthropic" ? wireCredential(cred) : null;
+  const header = user?.header ?? config.bifrost.authHeader;
+  const value = user?.value ?? config.bifrost.apiKey;
+  if (!value) throw new Error("Connect an AI provider key before chatting.");
 
-  headers.set(authHeader, apiKey);
-  headers.set("User-Agent", userAgent);
-  /** The key already travelled in `authHeader`; a bearer token is a wrong second one. */
-  if (authHeader.toLowerCase() !== "authorization") {
+  headers.set(header, value);
+  headers.set("User-Agent", config.bifrost.userAgent);
+  /** The key already travelled in its own header; a bearer token is a wrong second one. */
+  if (header.toLowerCase() !== "authorization") {
     headers.delete("Authorization");
   }
 
   return headers;
+}
+
+function retarget(input: string | URL | Request, baseUrl: string): string | URL | Request {
+  const raw = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  const next = new URL(raw);
+  const base = new URL(baseUrl);
+  next.protocol = base.protocol;
+  next.host = base.host;
+  if (input instanceof Request) return new Request(next, input);
+  return next.toString();
 }
 
 /**
@@ -243,18 +276,52 @@ function markCacheControl(message: unknown): boolean {
   return true;
 }
 
+const anthropicModels = new Map<string, ChatAnthropic>();
+
+function anthropicModel(id: string): ChatAnthropic {
+  const cached = anthropicModels.get(id);
+  if (cached) return cached;
+  const model = new ChatAnthropic({
+    model: id.slice("anthropic:".length),
+    apiKey: "session",
+    clientOptions: { fetch: anthropicFetch },
+  });
+  const base = model.invocationParams.bind(model);
+  model.invocationParams = ((options?: Parameters<ChatAnthropic["invocationParams"]>[0]) => {
+    const params = base(options);
+    const session = currentLlmSession();
+    if (!session) return params;
+    return { ...params, metadata: { user_id: session } };
+  }) as ChatAnthropic["invocationParams"];
+  anthropicModels.set(id, model);
+  return model;
+}
+
+async function anthropicFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const body = requestBodyText(init?.body);
+  const cred = credentialForFetch(body);
+  const headers = new Headers(init?.headers);
+  if (cred?.provider === "anthropic") headers.set("x-api-key", cred.apiKey);
+  else if (!cred && process.env.ANTHROPIC_API_KEY) headers.set("x-api-key", process.env.ANTHROPIC_API_KEY);
+  else throw new Error("Connect an Anthropic API key before chatting.");
+  return fetch(input, { ...init, headers });
+}
+
 async function gatewayFetch(
   input: string | URL | Request,
   init?: RequestInit,
 ): Promise<Response> {
   const prepared = withSessionCache(init);
+  const cred = credentialForFetch(requestBodyText(prepared?.body));
+  const target =
+    cred && cred.provider !== "anthropic" && cred.baseUrl ? retarget(input, cred.baseUrl) : input;
   const authed: RequestInit = {
     ...prepared,
-    headers: authorize(input, prepared),
+    headers: authorize(target, prepared),
   };
 
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(input, authed);
+    const response = await fetch(target, authed);
     if (response.ok) return response;
 
     const body = await response.text();

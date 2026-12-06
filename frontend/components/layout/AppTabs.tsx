@@ -24,7 +24,7 @@ export function AppTabs() {
    * Model choice and the virtual-key budget are gateway-wide, so they live in
    * the chrome. Chat refreshes quota after each turn through the same provider.
    */
-  const { quota, quotaState, quotaError, models, model, setModel } = useGateway();
+  const { quota, quotaState, quotaError, models, model, setModel, providerStatus, openProviderDialog } = useGateway();
   const { active } = useProduct();
 
   return (
@@ -72,7 +72,17 @@ export function AppTabs() {
           </div>
         ) : null}
         <div className="flex shrink-0 items-center gap-1">
-          <ModelPicker models={models} model={model} onModelChange={setModel} />
+          {providerStatus === "ready" ? (
+            <ModelPicker models={models} model={model} onModelChange={setModel} />
+          ) : (
+            <button
+              type="button"
+              onClick={openProviderDialog}
+              className="rounded-lg px-2 py-1 text-xs text-foreground hover:bg-muted/10"
+            >
+              {providerStatus === "locked" ? "Unlock provider" : "Connect provider"}
+            </button>
+          )}
           <QuotaMeter quota={quota} status={quotaState} error={quotaError} />
           <ThemeToggle />
         </div>

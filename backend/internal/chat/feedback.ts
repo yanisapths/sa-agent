@@ -27,6 +27,7 @@ const PENDING_TTL_MS = 30 * 60 * 1000;
 type Pending = {
   threadId: string;
   runId: string;
+  userId: string;
   urls: ChatFeedbackUrls;
   expiresAt: number;
 };
@@ -64,16 +65,32 @@ function rememberPending(row: Pending): void {
   pendingByThread.set(row.threadId, row);
 }
 
+/** Records a pending feedback token. Callers only see rows with their own `userId`. */
+export function stagePendingFeedback(input: {
+  threadId: string;
+  runId: string;
+  userId: string;
+  urls: ChatFeedbackUrls;
+}): void {
+  rememberPending({
+    ...input,
+    expiresAt: Date.now() + PENDING_TTL_MS,
+  });
+}
+
 export function pendingFeedback(
   threadId: string,
+  userId: string,
   runId?: string,
 ): Pending | undefined {
   sweep(Date.now());
   if (runId) {
     const byRun = pendingByRun.get(runId);
-    if (byRun) return byRun;
+    if (byRun) return byRun.userId === userId ? byRun : undefined;
   }
-  return pendingByThread.get(threadId);
+  const byThread = pendingByThread.get(threadId);
+  if (!byThread || byThread.userId !== userId) return undefined;
+  return byThread;
 }
 
 export function asUserScore(raw: unknown): UserScore | undefined {
@@ -114,8 +131,9 @@ export function asFeedback(raw: unknown): ChatFeedback | undefined {
 export async function mintFeedbackUrls(
   runId: string | undefined,
   threadId: string,
+  userId: string | undefined,
 ): Promise<ChatFeedback | null> {
-  if (!tracingEnabled() || !runId) return null;
+  if (!tracingEnabled() || !runId || !userId) return null;
   try {
     const token = await client.createPresignedFeedbackToken(
       runId,
@@ -130,11 +148,11 @@ export async function mintFeedbackUrls(
       runId,
       urls: { user_score: token.url },
     };
-    rememberPending({
+    stagePendingFeedback({
       threadId,
       runId,
+      userId,
       urls: feedback.urls,
-      expiresAt: Date.now() + PENDING_TTL_MS,
     });
     return feedback;
   } catch (err) {

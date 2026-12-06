@@ -18,7 +18,7 @@ export type TestableKind = "postgres" | "confluence" | "jira";
 
 interface ConnectionsFieldsProps {
   form: UseFormReturn<ConnectionsFormValues>;
-  /** Env-var references need a saved product; Default reads its own `.env`. */
+  /** Env-var references need a saved product. Default connects its database in the browser. */
   allowEnv: boolean;
   /** Passphrase mode is already unlocked for this product, so no new passphrase is required. */
   passphraseHeld: boolean;

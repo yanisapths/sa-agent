@@ -1,17 +1,11 @@
-import { AGENT_API, VAULT_TOKEN } from "@/lib/api";
+import { AGENT_API, authorizedFetch } from "@/lib/api";
 
 export type NotificationSoundKind = "pending" | "ready";
 
 export async function fetchNotificationSound(
   kind: NotificationSoundKind,
 ): Promise<string> {
-  const headers = new Headers();
-  if (VAULT_TOKEN) headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-
-  const res = await fetch(`${AGENT_API}/v1/sounds/${kind}`, {
-    headers,
-    cache: "no-store",
-  });
+  const res = await authorizedFetch(`${AGENT_API}/v1/sounds/${kind}`);
 
   if (!res.ok) {
     let message = `Sound request failed (${res.status})`;

@@ -9,6 +9,7 @@ import {
   searchWorkspaceFiles,
 } from "./fs";
 import { assertWorkspaceRoot, WorkspacePathError } from "./paths";
+import { isSaIgnored, saIgnoreError } from "./sa-ignore";
 import type {
   CreateWorkspaceInput,
   MentionResolution,
@@ -362,6 +363,11 @@ export async function resolveMentions(
     const key = `${ws.id}:${parsed.relativePath}`;
     if (seen.has(key)) continue;
     seen.add(key);
+
+    if (isSaIgnored(root, parsed.relativePath)) {
+      unresolved.push({ token, reason: saIgnoreError(parsed.relativePath) });
+      continue;
+    }
 
     if (files.length >= MAX_MENTION_FILES) {
       unresolved.push({

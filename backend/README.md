@@ -352,9 +352,44 @@ bun run model:build                 # graph the repo containing cwd
   `threadId`, optional `model`, optional `phase`.
 - `POST /chat/resume` — JSON: `threadId`, `decisions[]` (`approve` / `edit` /
   `reject`) after a HITL interrupt.
+- `POST /chat/feedback` — JSON: `threadId`, `score` (`1` or `-1`), optional `runId`.
+
+All three require `Authorization: Bearer <token>`. With no header the response
+is `401`. Locally that token may be `VAULT_DEV_TOKEN`. The GUI sends a
+Supabase access token; `NEXT_PUBLIC_VAULT_TOKEN` is a `next dev` fallback only.
+Leave the token unset and the chat GUI and model picker get `401`. A hosted
+process (`NODE_ENV=production`, or `HOST` bound to something other than
+loopback) refuses to start if `VAULT_DEV_TOKEN` or `VAULT_DEFAULT_USER_ID` is
+set, or if `CORS_ORIGIN` contains `*`. On that process the dev token is not
+accepted even if startup were forced: it is `401`.
+
+After `getUser` succeeds, the JWT `amr` claim is checked. The newest
+`amr[].timestamp` (unix seconds) must be within 10 hours. Missing `amr`, or a
+timestamp older than that, is `401` with `X-Reauth-Required: true`. Supabase
+Auth refreshes the access token about hourly and resets `iat`; there is no
+`auth_time` claim. The free plan has no session time-box and no inactivity
+timeout, and Auth Hooks are left off, so this check is the only 10-hour
+enforcement. A `getUser` failure is `401` without that header. The dev token
+skips the check.
+
+The caller's email must be a row in `public.allowed_emails` (see
+`sql/allowed-emails.sql`). Missing email, no row, or a lookup error is
+`403 { ok: false, error: "This email is not invited." }`. The dev token skips
+the lookup. There is no cache. Insert and delete emails in lowercase:
+
+```sql
+insert into public.allowed_emails (email) values ('person@example.com');
+delete from public.allowed_emails where email = 'person@example.com';
+```
+
+A Google login that fails this check still leaves the `auth.users` row.
+Delete that row in the Supabase dashboard if you want the account gone.
+
+`/chat/resume` and `/chat/feedback` only see the caller's own turn. Another
+user's `threadId` is `404` with the same message as a missing turn.
 
 Pass the `threadId` returned by the previous response to continue a session.
-Signed-in turns also upsert a row in `chat_threads` and append to `chat_messages`
+Turns upsert a row in `chat_threads` and append to `chat_messages`
 so the GUI can list, reopen, and delete sessions. Run `sql/chats.sql` first.
 
 **JSON** (`Accept: application/json`, the default): `{ ok, threadId, type,
@@ -409,13 +444,12 @@ models — not including the default `BIFROST_MODEL` — so this is the common c
 bytes. Text files are mounted on the agent's virtual filesystem at
 `/vault/folder/file` (and `/folder/file`) so `read_file` / `edit_file` /
 `write_file` can change them; those edits are written back to the vault.
-Images are inlined the same way an upload is. This needs an identity, so send
-the same `Authorization: Bearer <token>` the vault uses — chat itself does not
-require auth, and an unsigned request leaves the tokens as literal text with a
-note telling the agent it could not read them. Never resolve mentions against a
-default user; that reads someone else's vault.
+Images are inlined the same way an upload is. Mentions resolve only for the
+signed-in user. Never resolve them against a default user; that reads someone
+else's vault.
 
-Caps: 5 files per message, 1 MB per file, 4 MB total. A mention naming a folder
+Caps: 20 files per message, 10 MB per file, and a 3,000,000 token estimate
+(text is `ceil(chars / 4)`, each image is 2,000). A mention naming a folder
 resolves to the files in it. `.pdf`, `.docx`, and `.xlsx` are uploadable but are
 containers, so they are named and skipped rather than decoded as UTF-8 — export
 a CSV or Markdown for those.
@@ -434,8 +468,16 @@ are cached in memory (`BIFROST_MODELS_CACHE_MS`, `BIFROST_QUOTA_CACHE_MS`) so th
 GUI can re-read the budget after every turn cheaply. Note the governance path
 hangs off the gateway **origin**, not the `/v1` surface.
 
-Both are `optionalAuth`, matching `/chat`. Quota exposes the key's budget and
-spend, so put `requireAuth` on it before this listens on anything but localhost.
+Both require `Authorization: Bearer <token>`, same as `/chat`. Quota exposes
+the key's budget and spend. An unsigned request is `401`.
+
+They also require `X-SA-Gateway`, the caller's own provider key (Bifrost
+virtual key, Claude API key, or another OpenAI-compatible key). The browser
+seals it with AES-256-GCM and sends it only to localhost or HTTPS. These
+routes do not fall back to `BIFROST_API_KEY`. A missing key is `403` with
+"Connect an AI provider key before chatting." Claude and other compatible
+keys have no Bifrost budget, so quota is `{ quota: null }`. `check:bifrost`
+and other scripts still use the server env key.
 
 ### Vault (`Authorization: Bearer <token>`)
 
@@ -506,3 +548,42 @@ from stored messages.
 - `DELETE /v1/chats/:threadId` — messages cascade; artifacts are left in place
 
 Run `sql/chats.sql` in the Supabase SQL editor. Cursor is `updated_at|id`.
+
+### Auth
+
+- `POST /v1/auth/revoke` — bearer required. Ends this access token's session.
+
+`getUser(jwt)` calls GoTrue `GET /user`. `admin.signOut(jwt, "local")` calls
+`POST /logout?scope=local`, which deletes that session row. The GoTrue client
+rejects a JWT whose `session_id` does not match an active session, so the next
+`getUser` fails on every instance. This is library behavior (GoTrue client and
+admin API), not a live sign-in against the project. There is no server-side
+deny-list.
+
+The dev token answers `{ ok: true }` and does not call Supabase.
+
+### Rate limit
+
+Authenticated routes share one budget: 50 requests per user per 60 seconds,
+enforced by `sql/rate-limit.sql` (`rate_limit_hit`). The 51st is `429` with
+`Retry-After` (seconds until the window ends). A missing user id is not
+counted. If the RPC fails, the request is allowed and a warning is logged at
+most once a minute. Run the SQL before relying on the limit; until then the
+limiter fails open. `401` is decided before the limiter, so a bad token does
+not consume budget.
+
+### CORS
+
+Browser calls send `Authorization: Bearer`. Cookies are not used, and
+`credentials` is not enabled, so preflight has no
+`Access-Control-Allow-Credentials`. `CORS_ORIGIN` is an explicit allowlist
+(never `*`). `Retry-After` and `X-Reauth-Required` are exposed so the GUI can
+read them.
+
+### `.sa-ignore`
+
+A project folder may contain `.sa-ignore` with gitignore rules. Matching paths
+are omitted from `ls`, `glob`, and `grep`, and `read` / `write` / `edit` /
+upload / download reject them with `<path> is excluded by .sa-ignore`. The
+rules file itself stays readable and is not writable. A missing file ignores
+nothing. The compiled rules are cached until the file's mtime changes.

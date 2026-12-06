@@ -20,6 +20,11 @@ import {
   VAULT_MOUNT,
 } from "../../internal/vault/mount";
 import { currentWorkspaceRoot } from "../../internal/workspace/runtime";
+import {
+  isSaIgnoreFile,
+  isSaIgnored,
+  saIgnoreError,
+} from "../../internal/workspace/sa-ignore";
 
 export { toVirtualPath } from "../../internal/workspace/paths";
 
@@ -115,7 +120,9 @@ export class AttachedProjectBackend {
     const target = this.target(path || "/");
     const result = await Promise.resolve(target.backend.ls(target.path));
     if (result.error || !result.files) return result;
-    const files = result.files.filter((file) => !ignoredPath(file.path));
+    const files = result.files.filter(
+      (file) => !ignoredPath(file.path) && !this.pathExcluded(target.root, file.path),
+    );
     if (path === "/" || path === "") {
       if (target.root && !files.some((file) => file.path === "/artifacts/")) {
         files.unshift({ path: "/artifacts/", is_dir: true });
@@ -132,11 +139,15 @@ export class AttachedProjectBackend {
 
   async read(filePath: string, offset?: number, limit?: number) {
     const target = this.target(filePath);
+    const excluded = this.pathExcluded(target.root, target.path);
+    if (excluded) return { error: saIgnoreError(target.path) };
     return Promise.resolve(target.backend.read(target.path, offset, limit));
   }
 
   async readRaw(filePath: string) {
     const target = this.target(filePath);
+    const excluded = this.pathExcluded(target.root, target.path);
+    if (excluded) return { error: saIgnoreError(target.path) };
     return Promise.resolve(target.backend.readRaw(target.path));
   }
 
@@ -184,7 +195,9 @@ export class AttachedProjectBackend {
       if (diskResult.error) return diskResult;
       const matches = [
         ...(stateResult.matches ?? []),
-        ...(diskResult.matches ?? []).filter((match) => !ignoredPath(match.path)),
+        ...(diskResult.matches ?? []).filter(
+          (match) => !ignoredPath(match.path) && !this.pathExcluded(root, match.path),
+        ),
       ];
       return { matches };
     }
@@ -194,7 +207,9 @@ export class AttachedProjectBackend {
     );
     if (result.error || !result.matches) return result;
     return {
-      matches: result.matches.filter((match) => !ignoredPath(match.path)),
+      matches: result.matches.filter(
+        (match) => !ignoredPath(match.path) && !this.pathExcluded(target.root, match.path),
+      ),
     };
   }
 
@@ -211,7 +226,9 @@ export class AttachedProjectBackend {
       if (diskResult.error) return diskResult;
       const files = [
         ...(stateResult.files ?? []),
-        ...(diskResult.files ?? []).filter((file) => !ignoredPath(file.path)),
+        ...(diskResult.files ?? []).filter(
+          (file) => !ignoredPath(file.path) && !this.pathExcluded(root, file.path),
+        ),
       ];
       return { files };
     }
@@ -220,7 +237,11 @@ export class AttachedProjectBackend {
       target.backend.glob(pattern, target.path),
     );
     if (result.error || !result.files) return result;
-    return { files: result.files.filter((file) => !ignoredPath(file.path)) };
+    return {
+      files: result.files.filter(
+        (file) => !ignoredPath(file.path) && !this.pathExcluded(target.root, file.path),
+      ),
+    };
   }
 
   async uploadFiles(files: Array<[string, Uint8Array]>) {
@@ -258,6 +279,14 @@ export class AttachedProjectBackend {
     }> = [];
     for (const filePath of paths) {
       const target = this.target(filePath);
+      if (this.pathExcluded(target.root, target.path)) {
+        results.push({
+          path: filePath,
+          content: null,
+          error: "permission_denied",
+        });
+        continue;
+      }
       if (!target.backend.downloadFiles) {
         results.push({
           path: filePath,
@@ -306,10 +335,20 @@ export class AttachedProjectBackend {
     return { path: filePath, filesUpdate: filesUpdate ?? null };
   }
 
+  private pathExcluded(root: string | undefined, virtualPath: string): boolean {
+    if (!root) return false;
+    const rel = virtualPath.replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!rel || rel === ".") return false;
+    return isSaIgnored(root, rel);
+  }
+
   private blockDiskWrite(root: string | undefined, virtualPath: string) {
     if (!root) return undefined;
     try {
       const rel = virtualPath.replace(/^\/+/, "") || ".";
+      if (isSaIgnoreFile(rel) || isSaIgnored(root, rel)) {
+        return saIgnoreError(rel);
+      }
       const abs = resolveInsideRoot(root, rel);
       if (isGitPath(root, abs)) return "Refusing to write under .git";
     } catch (err) {

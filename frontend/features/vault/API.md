@@ -288,4 +288,4 @@ BearerAuth
   leaves the tokens as text. Caps: 5 files, 1 MB each, 4 MB total; `.pdf`,
   `.docx`, and `.xlsx` are named but not decoded.
 - Spec Design Agent uploads are temp first (`POST /v1/vault/files` with a later persist flag can wait). For v1, upload directly into a folder.
-- Frontend calls `{AGENT_API}/v1/vault` from `features/vault/service.ts`. Set `NEXT_PUBLIC_AGENT_API` and `NEXT_PUBLIC_VAULT_TOKEN`.
+- Frontend calls `{AGENT_API}/v1/vault` from `features/vault/service.ts`. Set `NEXT_PUBLIC_AGENT_API`. The bearer is the Supabase access token (`authorizedFetch`).

@@ -1,4 +1,4 @@
-import { AGENT_API, VAULT_TOKEN } from "@/lib/api";
+import { AGENT_API, authorizedFetch } from "@/lib/api";
 import {
   type CreateFolderInput,
   type VaultApiResponse,
@@ -16,14 +16,10 @@ async function vaultRequest<T>(
   if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (VAULT_TOKEN) {
-    headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-  }
 
-  const res = await fetch(`${AGENT_API}/v1/vault${path}`, {
+  const res = await authorizedFetch(`${AGENT_API}/v1/vault${path}`, {
     ...init,
     headers,
-    cache: "no-store",
   });
 
   let json: VaultApiResponse<T>;

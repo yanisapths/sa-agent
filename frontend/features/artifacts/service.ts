@@ -1,4 +1,4 @@
-import { AGENT_API, VAULT_TOKEN } from "@/lib/api";
+import { AGENT_API, authorizedFetch } from "@/lib/api";
 import {
   type ArtifactApiResponse,
   type ArtifactContent,
@@ -15,14 +15,10 @@ async function artifactRequest<T>(
   if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (VAULT_TOKEN) {
-    headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-  }
 
-  const res = await fetch(`${AGENT_API}/v1/artifacts${path}`, {
+  const res = await authorizedFetch(`${AGENT_API}/v1/artifacts${path}`, {
     ...init,
     headers,
-    cache: "no-store",
   });
 
   let json: ArtifactApiResponse<T>;
@@ -40,14 +36,7 @@ async function artifactRequest<T>(
 async function downloadRequest(
   path: string,
 ): Promise<Blob> {
-  const headers = new Headers();
-  if (VAULT_TOKEN) {
-    headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-  }
-  const res = await fetch(`${AGENT_API}/v1/artifacts${path}`, {
-    headers,
-    cache: "no-store",
-  });
+  const res = await authorizedFetch(`${AGENT_API}/v1/artifacts${path}`);
   if (!res.ok) {
     let message = `Download failed (${res.status})`;
     try {

@@ -1,6 +1,11 @@
+import { createHash } from "node:crypto";
 import { config } from "../../config";
 import { gatewayHeaders, gatewayUrl } from "../../agents/model";
 import { HttpError } from "../httpError";
+import {
+  gatewayAuthHeaders,
+  type GatewayCredential,
+} from "./credential";
 
 /**
  * The gateway's model catalogue, which is also its price list.
@@ -89,18 +94,34 @@ function isChatModel(model: GatewayModel): boolean {
   return !/embedding|rerank/i.test(model.id);
 }
 
-let cache: { at: number; models: GatewayModel[] } | null = null;
+const ANTHROPIC_MODELS = [
+  "claude-sonnet-4-5",
+  "claude-haiku-4-5",
+  "claude-opus-4-5",
+];
 
-async function load(): Promise<GatewayModel[]> {
-  if (!config.bifrost.enabled) {
-    throw new HttpError(
-      503,
-      "BIFROST_BASE_URL is not set, so there is no model catalogue to read.",
-    );
-  }
+let envCache: { at: number; models: GatewayModel[] } | null = null;
+const credCaches = new Map<string, { at: number; models: GatewayModel[] }>();
 
-  const url = `${gatewayUrl()}/models`;
-  const response = await fetch(url, { headers: gatewayHeaders() });
+function cacheKey(cred: GatewayCredential): string {
+  return createHash("sha256")
+    .update(`${cred.provider}\n${cred.baseUrl ?? ""}\n${cred.apiKey}`)
+    .digest("hex");
+}
+
+function namedModel(id: string): GatewayModel {
+  return {
+    id,
+    name: id,
+    contextLength: null,
+    maxOutputTokens: null,
+    pricing: { promptPerToken: null, completionPerToken: null, cacheReadPerToken: null },
+  };
+}
+
+async function loadFrom(origin: string, headers: Record<string, string>): Promise<GatewayModel[]> {
+  const url = `${origin.replace(/\/+$/, "")}/v1/models`;
+  const response = await fetch(url, { headers });
   if (!response.ok) {
     throw new HttpError(
       502,
@@ -114,7 +135,39 @@ async function load(): Promise<GatewayModel[]> {
     .filter((model): model is GatewayModel => model !== null)
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  cache = { at: Date.now(), models };
+  return models;
+}
+
+async function loadEnv(): Promise<GatewayModel[]> {
+  if (!config.bifrost.enabled) {
+    throw new HttpError(
+      503,
+      "BIFROST_BASE_URL is not set, so there is no model catalogue to read.",
+    );
+  }
+  const models = await loadFrom(config.bifrost.baseUrl, gatewayHeaders());
+  envCache = { at: Date.now(), models };
+  return models;
+}
+
+async function loadCredential(cred: GatewayCredential): Promise<GatewayModel[]> {
+  const key = cacheKey(cred);
+  const hit = credCaches.get(key);
+  if (hit && Date.now() - hit.at < config.bifrost.modelsCacheMs) return hit.models;
+
+  let models: GatewayModel[];
+  if (cred.provider === "anthropic") {
+    models = ANTHROPIC_MODELS.map((id) => namedModel(`anthropic:${id}`));
+  } else if (!cred.baseUrl) {
+    throw new HttpError(400, "Gateway URL is required.");
+  } else {
+    models = await loadFrom(cred.baseUrl, {
+      ...gatewayAuthHeaders(cred),
+      "User-Agent": config.bifrost.userAgent,
+    });
+  }
+  if (credCaches.size > 32) credCaches.clear();
+  credCaches.set(key, { at: Date.now(), models });
   return models;
 }
 
@@ -123,16 +176,17 @@ async function load(): Promise<GatewayModel[]> {
  * this so a message sent on a model that has since left the chat list still
  * prices correctly.
  */
-export async function allModels(): Promise<GatewayModel[]> {
-  if (cache && Date.now() - cache.at < config.bifrost.modelsCacheMs) {
-    return cache.models;
+export async function allModels(cred?: GatewayCredential): Promise<GatewayModel[]> {
+  if (cred) return loadCredential(cred);
+  if (envCache && Date.now() - envCache.at < config.bifrost.modelsCacheMs) {
+    return envCache.models;
   }
-  return load();
+  return loadEnv();
 }
 
 /** What the picker offers. */
-export async function chatModels(): Promise<GatewayModel[]> {
-  return (await allModels()).filter(isChatModel);
+export async function chatModels(cred?: GatewayCredential): Promise<GatewayModel[]> {
+  return (await allModels(cred)).filter(isChatModel);
 }
 
 /**
@@ -140,8 +194,8 @@ export async function chatModels(): Promise<GatewayModel[]> {
  * gateway as a 404 halfway through an agent run, and an embedding id would
  * reach it as a much stranger failure.
  */
-export async function isChatModelId(id: string): Promise<boolean> {
-  return (await chatModels()).some((model) => model.id === id);
+export async function isChatModelId(id: string, cred?: GatewayCredential): Promise<boolean> {
+  return (await chatModels(cred)).some((model) => model.id === id);
 }
 
 /**
@@ -152,8 +206,9 @@ export async function isChatModelId(id: string): Promise<boolean> {
 export async function priceFor(
   modelId: string,
   usage: PricedUsage,
+  cred?: GatewayCredential,
 ): Promise<number | null> {
-  const model = (await allModels()).find((row) => row.id === modelId);
+  const model = (await allModels(cred)).find((row) => row.id === modelId);
   if (!model) return null;
 
   const { promptPerToken, completionPerToken, cacheReadPerToken } =

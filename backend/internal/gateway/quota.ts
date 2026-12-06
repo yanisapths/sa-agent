@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { config } from "../../config";
 import { gatewayHeaders } from "../../agents/model";
 import { HttpError } from "../httpError";
+import { gatewayAuthHeaders, type GatewayCredential } from "./credential";
 
 /**
  * Bifrost's governance API — what the virtual key is allowed to spend and what
@@ -180,26 +182,22 @@ function normalize(raw: RawQuota): GatewayQuota {
 }
 
 /** Origin without the Anthropic surface a Claude Code setup may have appended. */
-function adminOrigin(): string {
-  return config.bifrost.baseUrl.replace(/\/anthropic\/?$/, "");
+function adminOrigin(baseUrl: string): string {
+  return baseUrl.replace(/\/anthropic\/?$/, "").replace(/\/+$/, "");
 }
 
-let cache: { at: number; quota: GatewayQuota } | null = null;
+let envCache: { at: number; quota: GatewayQuota } | null = null;
+const credCaches = new Map<string, { at: number; quota: GatewayQuota }>();
 
-export async function fetchQuota(): Promise<GatewayQuota> {
-  if (cache && Date.now() - cache.at < config.bifrost.quotaCacheMs) {
-    return cache.quota;
-  }
+function cacheKey(cred: GatewayCredential): string {
+  return createHash("sha256")
+    .update(`${cred.baseUrl ?? ""}\n${cred.apiKey}`)
+    .digest("hex");
+}
 
-  if (!config.bifrost.enabled) {
-    throw new HttpError(
-      503,
-      "BIFROST_BASE_URL is not set, so there is no virtual key quota to read.",
-    );
-  }
-
-  const url = `${adminOrigin()}/api/governance/virtual-keys/quota`;
-  const response = await fetch(url, { headers: gatewayHeaders() });
+async function readQuota(origin: string, headers: Record<string, string>): Promise<GatewayQuota> {
+  const url = `${adminOrigin(origin)}/api/governance/virtual-keys/quota`;
+  const response = await fetch(url, { headers });
   if (!response.ok) {
     throw new HttpError(
       502,
@@ -207,7 +205,36 @@ export async function fetchQuota(): Promise<GatewayQuota> {
     );
   }
 
-  const quota = normalize((await response.json()) as RawQuota);
-  cache = { at: Date.now(), quota };
+  return normalize((await response.json()) as RawQuota);
+}
+
+export async function fetchQuota(cred?: GatewayCredential): Promise<GatewayQuota> {
+  if (cred) {
+    if (cred.provider !== "bifrost" || !cred.baseUrl) {
+      throw new HttpError(404, "This provider has no virtual-key budget.");
+    }
+    const key = cacheKey(cred);
+    const hit = credCaches.get(key);
+    if (hit && Date.now() - hit.at < config.bifrost.quotaCacheMs) return hit.quota;
+    const quota = await readQuota(cred.baseUrl, {
+      ...gatewayAuthHeaders(cred),
+      "User-Agent": config.bifrost.userAgent,
+    });
+    if (credCaches.size > 32) credCaches.clear();
+    credCaches.set(key, { at: Date.now(), quota });
+    return quota;
+  }
+
+  if (envCache && Date.now() - envCache.at < config.bifrost.quotaCacheMs) {
+    return envCache.quota;
+  }
+  if (!config.bifrost.enabled) {
+    throw new HttpError(
+      503,
+      "BIFROST_BASE_URL is not set, so there is no virtual key quota to read.",
+    );
+  }
+  const quota = await readQuota(config.bifrost.baseUrl, gatewayHeaders());
+  envCache = { at: Date.now(), quota };
   return quota;
 }

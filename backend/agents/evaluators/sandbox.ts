@@ -1,14 +1,13 @@
-// Re-export from the shared internal module for backward compatibility
+// Evaluators are local-development tooling for this project. Nothing under routes/, internal/, or the runtime agents may import them.
 export type {
   IsolatedSandbox,
   ExecResult,
   ExecOptions,
-} from "../../internal/sandbox/base";
+} from "./sandbox-base";
 export {
   langSmithSandboxConfigured,
   withIsolatedSandbox,
   withLangSmithSandbox,
-} from "../../internal/sandbox/base";
+} from "./sandbox-base";
 
-// Re-export from langsmith for convenience
 export type { Sandbox } from "langsmith/sandbox";

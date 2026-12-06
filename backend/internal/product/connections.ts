@@ -126,13 +126,7 @@ function envConnection<K extends ConnectionKind>(
 function defaultConnection<K extends ConnectionKind>(
   product: ResolvedProduct,
   kind: K,
-  env: NodeJS.ProcessEnv,
 ): ConnectionOf<K> | undefined {
-  if (kind === "postgres") {
-    const url = env.DATABASE_URL?.trim();
-    if (!url) return undefined;
-    return { kind: "postgres", url, schema: product.db.schema } as ConnectionOf<K>;
-  }
   if (kind === "confluence") {
     if (product.docs.provider !== "confluence") return undefined;
     const docs = config.confluence;
@@ -165,9 +159,10 @@ function defaultConnection<K extends ConnectionKind>(
 
 /**
  * One resolver, three sources, in order: the browser's request connections,
- * the product's env reference, and for Default only the global `.env`.
- * Undefined means the capability is off. Never cached: credentials are read
- * per call so they cannot end up in an agent closure or cache key.
+ * the product's env reference, and for Default only the global docs and Jira
+ * `.env`. Default has no database until the browser sends one. Undefined means
+ * the capability is off. Never cached: credentials are read per call so they
+ * cannot end up in an agent closure or cache key.
  */
 export function resolveConnection<K extends ConnectionKind>(
   product: ResolvedProduct,
@@ -184,7 +179,7 @@ export function resolveConnection<K extends ConnectionKind>(
     return fromEnv ? { source: "env", connection: fromEnv } : undefined;
   }
 
-  const fromDefault = defaultConnection(product, kind, env);
+  const fromDefault = defaultConnection(product, kind);
   return fromDefault ? { source: "default", connection: fromDefault } : undefined;
 }
 

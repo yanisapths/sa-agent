@@ -3,9 +3,9 @@ import { isConfluenceMcpConfigured } from "../../agents/resources/mcp/mcp-client
 import { DEFAULT_PRODUCT_ID, type ResolvedProduct } from "./types";
 
 /**
- * The virtual Default product, built from today's `.env`. Never stored: every
- * row with `product_id IS NULL` belongs to it, so an install that never
- * creates a product behaves exactly as before.
+ * The virtual Default product. Never stored: every row with `product_id IS NULL`
+ * belongs to it. Database and schema index start empty; the user connects those.
+ * Docs and Jira still come from `.env` until a browser connection overrides them.
  */
 export function defaultProduct(repos: ResolvedProduct["repos"] = []): ResolvedProduct {
   const docsOn = Boolean(config.confluence.baseUrl) || isConfluenceMcpConfigured();
@@ -14,7 +14,7 @@ export function defaultProduct(repos: ResolvedProduct["repos"] = []): ResolvedPr
     slug: DEFAULT_PRODUCT_ID,
     name: "Default",
     isDefault: true,
-    db: { urlEnv: "DATABASE_URL", schema: config.postgres.schema },
+    db: { schema: config.postgres.schema },
     docs: docsOn
       ? {
           provider: "confluence",
@@ -23,10 +23,7 @@ export function defaultProduct(repos: ResolvedProduct["repos"] = []): ResolvedPr
           ...(config.confluence.siteUrl ? { siteUrl: config.confluence.siteUrl } : {}),
         }
       : { provider: "none" },
-    index: {
-      apiSpecCollection: config.chroma.apiSpecCollection,
-      ddlCollection: config.chroma.ddlCollection,
-    },
+    index: {},
     models: {},
     repos,
     connectionSources: {},

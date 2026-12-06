@@ -16,7 +16,15 @@ import {
   type ChatStyle,
 } from "../agents/skill";
 import { config } from "../config";
-import { isChatModelId } from "../internal/gateway/models";
+import { chatModels } from "../internal/gateway/models";
+import {
+  holdGateway,
+  parseGatewayHeader,
+  releaseGateway,
+  scrubGatewayKey,
+  GATEWAY_HEADER,
+  type GatewayCredential,
+} from "../internal/gateway/credential";
 import {
   createUsageCollector,
   type UsageCollector,
@@ -39,7 +47,8 @@ import {
   resolveMentions as resolveWorkspaceMentions,
   workspaceMentionTokens,
 } from "../internal/workspace/service";
-import { optionalAuth } from "../middleware/requireAuth";
+import { requireAuth } from "../middleware/requireAuth";
+import { rateLimit } from "../middleware/rateLimit";
 import {
   finishTurn,
   invokeAgentTurn,
@@ -49,6 +58,10 @@ import {
   streamAgentTurn,
 } from "../internal/chat/execute";
 import { openSse, wantsEventStream, writeSse } from "../internal/chat/events";
+import {
+  overPromptTokenLimit,
+  TOKEN_LIMIT_MESSAGE,
+} from "../internal/chat/token-budget";
 import { isAbortError } from "../internal/chat/stream";
 import {
   dropChatRun,
@@ -56,7 +69,6 @@ import {
   putChatRun,
   type ChatRunContext,
 } from "../internal/chat/run-context";
-import { getChatSandboxManager } from "../internal/sandbox/manager";
 import { seedCheckpointIfEmpty } from "../internal/chats/seed";
 import {
   findAssistantFeedback,
@@ -84,7 +96,7 @@ import {
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 20 },
 });
 
 /** One shape for both an upload and a file pulled out of the vault. */
@@ -179,9 +191,7 @@ function toContentBlocks(
 
 /**
  * `@folder/file.csv` in the message is inert text on its own. Resolve it to
- * bytes so the file reaches the agent the same way an upload does. Needs an
- * identity: without one the tokens stay literal and the agent is told why,
- * rather than guessing at a file it cannot read.
+ * bytes so the file reaches the agent the same way an upload does.
  */
 function requestedMentions(body: Record<string, unknown>): string[] {
   const raw = body.mentions;
@@ -197,7 +207,7 @@ function requestedMentions(body: Record<string, unknown>): string[] {
 async function chatMentions(
   message: string,
   explicit: readonly string[],
-  userId: string | undefined,
+  userId: string,
   threadId: string,
   productId: string,
 ): Promise<{
@@ -213,16 +223,6 @@ async function chatMentions(
   ];
   if (tokens.length === 0) {
     return { files: [], notes: [], vaultFiles: [] };
-  }
-
-  if (!userId) {
-    return {
-      files: [],
-      vaultFiles: [],
-      notes: [
-        `[Mentions ${tokens.join(", ")} could not be read: this chat request is not signed in. Tell the human to attach the file directly instead.]`,
-      ],
-    };
   }
 
   const { artifact, other: notArtifact } = artifactMentionTokens(tokens);
@@ -271,12 +271,18 @@ async function chatMentions(
  */
 async function requestedModel(
   body: Record<string, unknown>,
-): Promise<string | undefined> {
+  cred: GatewayCredential,
+): Promise<string> {
+  const models = await chatModels(cred);
   const raw = body.model;
-  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  if (typeof raw !== "string" || !raw.trim()) {
+    const first = models[0];
+    if (!first) throw new HttpError(503, "This provider returned no chat models.");
+    return first.id;
+  }
 
   const model = raw.trim();
-  if (!(await isChatModelId(model))) {
+  if (!models.some((row) => row.id === model)) {
     throw new HttpError(
       400,
       `Unknown model "${model}". Ask GET /v1/gateway/models what this key can reach.`,
@@ -355,6 +361,10 @@ function requestedProductId(body: Record<string, unknown>): string | undefined {
  * against the outbound rules up front so a blocked host is a 400 before any
  * agent work. The value is never logged and never stored on the run.
  */
+async function requestGateway(req: Request): Promise<GatewayCredential> {
+  return parseGatewayHeader(req.headers[GATEWAY_HEADER]);
+}
+
 async function requestConnections(req: Request): Promise<Connection[]> {
   const conns = parseConnections(req.headers[CONNECTIONS_HEADER]);
   await assertConnectionsAllowed(conns);
@@ -366,11 +376,11 @@ async function requestConnections(req: Request): Promise<Connection[]> {
  * another product would carry its context across. A new thread has no row.
  */
 async function assertThreadProduct(
-  userId: string | undefined,
+  userId: string,
   threadId: string | undefined,
   product: ResolvedProduct,
 ): Promise<void> {
-  if (!userId || !threadId) return;
+  if (!threadId) return;
   const stored = await threadProductId(userId, threadId);
   if (stored !== undefined && stored !== product.id) {
     throw new HttpError(409, "Thread belongs to another product. Start a new chat.");
@@ -393,17 +403,11 @@ function workspaceDirective(name: string, root: string): string {
 }
 
 async function attachedWorkspace(
-  userId: string | undefined,
+  userId: string,
   workspaceId: string | undefined,
   product: ResolvedProduct,
 ): Promise<{ id: string; name: string; path: string } | undefined> {
   if (!workspaceId) return undefined;
-  if (!userId) {
-    throw new HttpError(
-      400,
-      "Sign in to work in a local folder. The chat request needs a vault token.",
-    );
-  }
   try {
     const ws = await getWorkspace(userId, workspaceId);
     if (ws.productId !== product.id) {
@@ -426,6 +430,7 @@ async function usagePayload(
   durationMs: number,
   kind?: string,
   product?: string,
+  cred?: GatewayCredential,
 ): Promise<Record<string, unknown>> {
   return {
     model: model ?? config.model.orchestrator,
@@ -433,7 +438,7 @@ async function usagePayload(
     agent: kind ?? "deep",
     product: product ?? "default",
     durationMs,
-    ...(await collector.totals()),
+    ...(await collector.totals(cred)),
   };
 }
 
@@ -457,6 +462,7 @@ async function runStreamSegment(opts: {
   input: unknown;
   run: ChatRunContext;
   connections: readonly Connection[];
+  gateway: GatewayCredential;
   streaming: boolean;
 }): Promise<void> {
   const abort = new AbortController();
@@ -479,6 +485,7 @@ async function runStreamSegment(opts: {
       input: opts.input,
       run: opts.run,
       connections: opts.connections,
+      gateway: opts.gateway,
       signal: abort.signal,
       emit,
       onProgress: watchdog.bump,
@@ -493,6 +500,7 @@ async function runStreamSegment(opts: {
         opts.run.executionMs,
         opts.run.kind,
         opts.run.product.slug,
+        opts.gateway,
       );
       emit({ event: "usage", data: usage });
       emit({ event: "done", data: { status: "waiting" } });
@@ -506,6 +514,8 @@ async function runStreamSegment(opts: {
       opts.run.phase,
       opts.run.executionMs,
       opts.run.kind,
+      opts.run.product.slug,
+      opts.gateway,
     );
     emit({ event: "usage", data: usage });
     emit({ event: "done", data: { status: "complete" } });
@@ -518,9 +528,6 @@ async function runStreamSegment(opts: {
   } finally {
     watchdog.stop();
     opts.req.off("close", onClose);
-    // ALWAYS clean up sandbox, regardless of exit path
-    // (interrupted, error, or success)
-    await getChatSandboxManager().reap(opts.run.threadId);
   }
 }
 
@@ -541,6 +548,8 @@ async function chatHandler(
   let kind: AgentKind | undefined;
   let product: ResolvedProduct | undefined;
   let executionMs = 0;
+  let boundThread = "";
+  let gatewayCred: GatewayCredential | undefined;
   const streaming = wantsEventStream(req.headers.accept);
 
   try {
@@ -554,7 +563,9 @@ async function chatHandler(
     );
 
     const body = (req.body ?? {}) as Record<string, unknown>;
-    model = await requestedModel(body);
+    const gateway = await requestGateway(req);
+    gatewayCred = gateway;
+    model = await requestedModel(body, gateway);
     phase = requestedPhase(body);
     style = requestedStyle(body);
     const connections = await requestConnections(req);
@@ -568,6 +579,8 @@ async function chatHandler(
     await assertThreadProduct(req.userId, req.body.threadId, product);
     // A stable threadId keeps the agent's short-term session memory across turns.
     const threadId: string = req.body.threadId || randomUUID();
+    boundThread = threadId;
+    holdGateway(threadId, gateway);
 
     const mentioned = await chatMentions(
       message,
@@ -576,9 +589,7 @@ async function chatHandler(
       threadId,
       product.id,
     );
-    const vaultParked = req.userId
-      ? parkVaultMentions(req.userId, mentioned.vaultFiles)
-      : parkVaultMentions("", []);
+    const vaultParked = parkVaultMentions(req.userId, mentioned.vaultFiles);
     const incoming = [...uploads, ...mentioned.files];
     const csvs = incoming.filter(isCsvFile);
     const otherFiles = incoming.filter(
@@ -604,6 +615,10 @@ async function chatHandler(
         : []),
       ...(kind === "deep" && phase ? [phaseDirective(phase)] : []),
     ]);
+
+    if (overPromptTokenLimit(content)) {
+      throw new HttpError(400, TOKEN_LIMIT_MESSAGE);
+    }
 
     if (content.length === 0) {
       throw new HttpError(400, "Message or file required.");
@@ -669,6 +684,7 @@ async function chatHandler(
           input,
           run,
           connections,
+          gateway,
           signal: abort.signal,
           onProgress: watchdog.bump,
         });
@@ -679,7 +695,7 @@ async function chatHandler(
           type: result.type,
           data: result.data,
           artifacts: result.artifacts,
-          usage: await usagePayload(collector, model, phase, executionMs, kind, product.slug),
+          usage: await usagePayload(collector, model, phase, executionMs, kind, product.slug, gatewayCred),
           ...(result.feedback
             ? {
                 feedback: {
@@ -703,7 +719,7 @@ async function chatHandler(
 
     openSse(res);
     writeSse(res, { event: "thread", data: { threadId } });
-    await runStreamSegment({ req, res, input, run, connections, streaming: true });
+    await runStreamSegment({ req, res, input, run, connections, gateway, streaming: true });
     if (!res.writableEnded) res.end();
   } catch (err) {
     /**
@@ -719,9 +735,13 @@ async function chatHandler(
         executionMs || Date.now() - startedAt,
         kind,
         product?.slug,
+        gatewayCred,
       );
       if (streaming && res.headersSent && !res.writableEnded) {
-        writeSse(res, { event: "error", data: { error: err.message } });
+        writeSse(res, {
+          event: "error",
+          data: { error: scrubGatewayKey(err.message, gatewayCred) },
+        });
         writeSse(res, { event: "usage", data: usage });
         res.end();
         return;
@@ -729,7 +749,7 @@ async function chatHandler(
       if (!res.writableEnded) {
         res.status(err.status).json({
           ok: false,
-          error: err.message,
+          error: scrubGatewayKey(err.message, gatewayCred),
           usage,
         });
         return;
@@ -737,12 +757,17 @@ async function chatHandler(
       return;
     }
     if (streaming && res.headersSent && !res.writableEnded) {
-      const message = err instanceof Error ? err.message : "Agent failed.";
+      const message = scrubGatewayKey(
+        err instanceof Error ? err.message : "Agent failed.",
+        gatewayCred,
+      );
       writeSse(res, { event: "error", data: { error: message } });
       res.end();
       return;
     }
     next(err);
+  } finally {
+    if (boundThread) releaseGateway(boundThread);
   }
 }
 
@@ -755,17 +780,21 @@ async function resumeHandler(
   const body = (req.body ?? {}) as Record<string, unknown>;
   const threadId = typeof body.threadId === "string" ? body.threadId.trim() : "";
   let run: ChatRunContext | undefined;
+  let gatewayCred: GatewayCredential | undefined;
 
   try {
     if (!threadId) throw new HttpError(400, "threadId is required.");
     run = getChatRun(threadId);
-    if (!run) {
+    if (!run || run.userId !== req.userId) {
       throw new HttpError(
-        409,
+        404,
         "No paused turn for this thread. Send a new message.",
       );
     }
     const decisions = parseDecisions(body.decisions);
+    const gateway = await requestGateway(req);
+    gatewayCred = gateway;
+    holdGateway(threadId, gateway);
     const connections = await requestConnections(req);
     const resent = new Set(connections.map((conn) => conn.kind));
     if (run.connectionKinds.some((kind) => !resent.has(kind))) {
@@ -791,6 +820,7 @@ async function resumeHandler(
           input: resumeCommand(decisions),
           run,
           connections,
+          gateway,
           signal: abort.signal,
           emit: (event) => writeSse(res, event),
           onProgress: watchdog.bump,
@@ -805,12 +835,12 @@ async function resumeHandler(
             run.executionMs,
             run.kind,
             run.product.slug,
+            gatewayCred,
           );
           writeSse(res, { event: "usage", data: usage });
           writeSse(res, { event: "done", data: { status: "waiting" } });
         } else {
           dropChatRun(threadId);
-          await getChatSandboxManager().reap(threadId);
           await finishTurn({
             run,
             values: result.values,
@@ -823,6 +853,7 @@ async function resumeHandler(
             run.executionMs,
             run.kind,
             run.product.slug,
+            gatewayCred,
           );
           writeSse(res, { event: "usage", data: usage });
           writeSse(res, { event: "done", data: { status: "complete" } });
@@ -835,11 +866,11 @@ async function resumeHandler(
         input: resumeCommand(decisions),
         run,
         connections,
+        gateway,
         signal: abort.signal,
         onProgress: watchdog.bump,
       });
       dropChatRun(threadId);
-      await getChatSandboxManager().reap(threadId);
       res.json({
         ok: true,
         threadId,
@@ -853,6 +884,7 @@ async function resumeHandler(
           run.executionMs + (Date.now() - segmentStarted),
           run.kind,
           run.product.slug,
+          gatewayCred,
         ),
         ...(finished.feedback
           ? {
@@ -874,7 +906,7 @@ async function resumeHandler(
       req.off("close", onClose);
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Agent failed.";
+    const message = scrubGatewayKey(err instanceof Error ? err.message : "Agent failed.", gatewayCred);
     if (streaming && res.headersSent && !res.writableEnded) {
       writeSse(res, { event: "error", data: { error: message } });
       if (run) {
@@ -887,6 +919,7 @@ async function resumeHandler(
             run.executionMs,
             run.kind,
             run.product.slug,
+            gatewayCred,
           ),
         });
       }
@@ -896,7 +929,7 @@ async function resumeHandler(
     if (err instanceof HttpError && run && !res.writableEnded) {
       res.status(err.status).json({
         ok: false,
-        error: err.message,
+        error: scrubGatewayKey(err.message, gatewayCred),
         usage: await usagePayload(
           run.collector,
           run.model,
@@ -904,11 +937,14 @@ async function resumeHandler(
           run.executionMs,
           run.kind,
           run.product.slug,
+          gatewayCred,
         ),
       });
       return;
     }
     next(err);
+  } finally {
+    if (threadId) releaseGateway(threadId);
   }
 }
 
@@ -932,10 +968,12 @@ async function feedbackHandler(
         ? body.comment.trim().slice(0, 2000)
         : undefined;
 
-    const stored = req.userId
-      ? await findAssistantFeedback(req.userId, threadId, runId || undefined)
-      : null;
-    const pending = pendingFeedback(threadId, runId || undefined);
+    const stored = await findAssistantFeedback(
+      req.userId,
+      threadId,
+      runId || undefined,
+    );
+    const pending = pendingFeedback(threadId, req.userId, runId || undefined);
     const feedback: ChatFeedback | undefined =
       asFeedback(stored?.content.feedback) ??
       (pending
@@ -951,7 +989,7 @@ async function feedbackHandler(
 
     await postFeedbackToken(feedback.urls.user_score, score, comment);
     const next = { ...feedback, score, ...(comment ? { comment } : {}) };
-    if (req.userId && stored) {
+    if (stored) {
       await patchMessageFeedback(req.userId, stored.id, threadId, next);
     }
     res.json({ ok: true, score, comment: comment ?? null });
@@ -961,8 +999,8 @@ async function feedbackHandler(
 }
 
 const chat = Router();
-chat.post("/", optionalAuth, upload.array("files"), chatHandler);
-chat.post("/resume", optionalAuth, resumeHandler);
-chat.post("/feedback", optionalAuth, feedbackHandler);
+chat.post("/", requireAuth, rateLimit, upload.array("files"), chatHandler);
+chat.post("/resume", requireAuth, rateLimit, resumeHandler);
+chat.post("/feedback", requireAuth, rateLimit, feedbackHandler);
 
 export { chat };

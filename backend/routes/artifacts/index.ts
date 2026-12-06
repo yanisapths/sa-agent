@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/requireAuth";
+import { rateLimit } from "../../middleware/rateLimit";
 import { copyFileHandler } from "./copy-file";
 import { deleteFileHandler } from "./delete-file";
 import { deleteVersionHandler } from "./delete-version";
@@ -13,6 +14,7 @@ import { listMentionsHandler } from "./list-mentions";
 const artifacts = Router();
 
 artifacts.use(requireAuth);
+artifacts.use(rateLimit);
 
 artifacts.get("/files", listFilesHandler);
 artifacts.get("/files/:fileId", getFileHandler);

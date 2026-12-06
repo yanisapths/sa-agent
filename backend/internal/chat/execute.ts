@@ -6,6 +6,7 @@ import { loadSkillBody, type ChatStyle } from "../../agents/skill";
 import { config } from "../../config";
 import { HttpError } from "../httpError";
 import type { UsageCollector } from "../gateway/usage";
+import { withGateway, type GatewayCredential } from "../gateway/credential";
 import { withLlmSession } from "../gateway/session";
 import { withVaultMount, type VaultMount } from "../vault/mount";
 import { withWorkspaceRoot } from "../workspace/runtime";
@@ -29,7 +30,6 @@ import {
 import { executionMaxMs, executionTimeoutMs } from "./run-context";
 import { invokePlainTurn, streamPlainTurn } from "./plain";
 import type { ChatActionRequest } from "./events";
-import { withToolEventEmitter, type ToolEventEmitter } from "./tool-context";
 import type { Connection } from "../../contract/connection";
 import type { HarnessProfile } from "../../agents/harness";
 import { capabilitiesOf } from "../product/capabilities";
@@ -163,17 +163,20 @@ function recursionLimitFor(kind: AgentKind | undefined): number {
 function withMounts<T>(
   run: AgentRunConfig,
   connections: readonly Connection[],
+  gateway: GatewayCredential | undefined,
   fn: () => Promise<T>,
 ): Promise<T> {
-  return withLlmSession(run.threadId, () =>
-    withProduct(run.product, () =>
-      withConnections(connections, () =>
-        withWorkspaceRoot(run.workspaceRoot, () =>
-          withVaultMount(run.vaultMount, fn),
+  const runTurn = () =>
+    withLlmSession(run.threadId, () =>
+      withProduct(run.product, () =>
+        withConnections(connections, () =>
+          withWorkspaceRoot(run.workspaceRoot, () =>
+            withVaultMount(run.vaultMount, fn),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  return gateway ? withGateway(gateway, runTurn) : runTurn();
 }
 
 function toActionRequests(
@@ -195,12 +198,13 @@ export async function streamAgentTurn(opts: {
   input: unknown;
   run: AgentRunConfig;
   connections?: readonly Connection[];
+  gateway?: GatewayCredential;
   signal: AbortSignal;
   emit: (event: ChatSseEvent) => void;
   onProgress?: () => void;
 }): Promise<{ interrupted: boolean; values: unknown }> {
   if (opts.run.kind === "plain") {
-    return streamPlainTurn(opts);
+    return opts.gateway ? withGateway(opts.gateway, () => streamPlainTurn(opts)) : streamPlainTurn(opts);
   }
   const connections = opts.connections ?? [];
   const agent = agentForRun(opts.run, connections);
@@ -208,30 +212,18 @@ export async function streamAgentTurn(opts: {
   const cfg = invokeConfig(opts.run, opts.signal, opts.onProgress);
   opts.run.claimRoot = false;
 
-  // Create tool event emitter to capture sandbox-run events
-  const toolEmitter: ToolEventEmitter = {
-    sandboxRun: (event) => {
-      opts.emit({
-        event: "sandbox-run",
-        data: event,
-      });
-    },
-  };
-
   try {
-    await withMounts(opts.run, connections, async () => {
-      await withToolEventEmitter(toolEmitter, async () => {
-        const stream = await agent.stream(inputWithStyle(opts.input, opts.run) as never, {
-          ...cfg,
-          streamMode: ["messages", "updates", "values"],
-          subgraphs: true,
-        });
-        for await (const chunk of stream) {
-          opts.onProgress?.();
-          if (opts.signal.aborted) break;
-          mapper.push(parseStreamChunk(chunk), opts.emit, opts.run.model);
-        }
+    await withMounts(opts.run, connections, opts.gateway, async () => {
+      const stream = await agent.stream(inputWithStyle(opts.input, opts.run) as never, {
+        ...cfg,
+        streamMode: ["messages", "updates", "values"],
+        subgraphs: true,
       });
+      for await (const chunk of stream) {
+        opts.onProgress?.();
+        if (opts.signal.aborted) break;
+        mapper.push(parseStreamChunk(chunk), opts.emit, opts.run.model);
+      }
     });
   } catch (err) {
     if (opts.signal.aborted || isAbortError(err)) throw err;
@@ -282,7 +274,11 @@ export async function finishTurn(opts: {
   );
   if (opts.emit) opts.emit(valuesEvent(opts.values, artifacts));
   const { type, data } = artifactFromState(opts.values);
-  const feedback = await mintFeedbackUrls(opts.run.runId, opts.run.threadId);
+  const feedback = await mintFeedbackUrls(
+    opts.run.runId,
+    opts.run.threadId,
+    opts.run.userId,
+  );
   await recordAssistantTurn({
     userId: opts.run.userId,
     threadId: opts.run.threadId,
@@ -304,6 +300,7 @@ export async function invokeAgentTurn(opts: {
   input: unknown;
   run: AgentRunConfig;
   connections?: readonly Connection[];
+  gateway?: GatewayCredential;
   signal: AbortSignal;
   onProgress?: () => void;
 }): Promise<{
@@ -314,7 +311,9 @@ export async function invokeAgentTurn(opts: {
   feedback: ChatFeedback | null;
 }> {
   if (opts.run.kind === "plain") {
-    const result = await invokePlainTurn(opts);
+    const result = opts.gateway
+      ? await withGateway(opts.gateway, () => invokePlainTurn(opts))
+      : await invokePlainTurn(opts);
     const finished = await finishTurn({ run: opts.run, values: result.values });
     return { ...finished, values: result.values };
   }
@@ -328,7 +327,7 @@ export async function invokeAgentTurn(opts: {
   try {
     for (let hop = 0; hop < 16; hop++) {
       opts.onProgress?.();
-      result = await withMounts(opts.run, connections, () =>
+      result = await withMounts(opts.run, connections, opts.gateway, () =>
         agent.invoke(next as never, cfg),
       );
       delete cfg.runId;

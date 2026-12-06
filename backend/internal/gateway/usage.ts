@@ -1,4 +1,5 @@
 import type { LLMResult } from "@langchain/core/outputs";
+import type { GatewayCredential } from "./credential";
 import { allModels, priceFor, type GatewayModel } from "./models";
 import { fetchQuota } from "./quota";
 
@@ -87,10 +88,10 @@ function whole(value: unknown): number {
  * most turns. It blends input and output rates together, which the exact price
  * list does not, so anything using it is labelled an estimate.
  */
-async function blendedRates(): Promise<Map<string, number>> {
+async function blendedRates(cred?: GatewayCredential): Promise<Map<string, number>> {
   const rates = new Map<string, number>();
   try {
-    for (const row of (await fetchQuota()).models) {
+    for (const row of (await fetchQuota(cred)).models) {
       if (row.tokens > 0 && row.costUsd > 0) {
         rates.set(row.id, row.costUsd / row.tokens);
       }
@@ -133,7 +134,7 @@ function canonicalModelId(
 export interface UsageCollector {
   /** Pass as `callbacks: [collector.handler]` on the invoke config. */
   handler: { handleLLMEnd: (output: LLMResult) => void };
-  totals(): Promise<UsageTotals>;
+  totals(cred?: GatewayCredential): Promise<UsageTotals>;
 }
 
 /**
@@ -200,15 +201,15 @@ export function createUsageCollector(fallbackModel: string): UsageCollector {
       },
     },
 
-    async totals(): Promise<UsageTotals> {
+    async totals(cred?: GatewayCredential): Promise<UsageTotals> {
       let catalogue: GatewayModel[] = [];
       try {
-        catalogue = await allModels();
+        catalogue = await allModels(cred);
       } catch {
         catalogue = [];
       }
 
-      const blended = await blendedRates();
+      const blended = await blendedRates(cred);
 
       /**
        * Two reported names can resolve to the same catalogue id, so the tallies
@@ -232,7 +233,7 @@ export function createUsageCollector(fallbackModel: string): UsageCollector {
 
       for (const [id, tally] of merged) {
         const priced =
-          catalogue.length > 0 ? await priceFor(id, tally) : null;
+          catalogue.length > 0 ? await priceFor(id, tally, cred) : null;
 
         /**
          * The catalogue prices only some models, and not the default one, so

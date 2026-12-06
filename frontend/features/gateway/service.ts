@@ -1,4 +1,5 @@
-import { AGENT_API, VAULT_TOKEN } from "@/lib/api";
+import { AGENT_API, authorizedFetch } from "@/lib/api";
+import { canSendGateway, encodeGatewayHeader, loadGateway } from "./credential-store";
 import { type GatewayModel, type GatewayQuota } from "./types";
 
 interface GatewayEnvelope {
@@ -8,19 +9,15 @@ interface GatewayEnvelope {
   quota?: GatewayQuota;
 }
 
-/**
- * Same optional bearer the chat and vault calls send. These routes accept an
- * anonymous read today, but passing it keeps them working if the backend ever
- * puts the quota route behind `requireAuth`.
- */
 async function gatewayRequest(path: string): Promise<GatewayEnvelope> {
+  const record = await loadGateway();
+  if (record.status !== "ready") throw new Error("Connect an AI provider key before chatting.");
+  if (!canSendGateway(AGENT_API)) {
+    throw new Error("Provider key not sent: the backend is not on localhost or HTTPS.");
+  }
   const headers = new Headers();
-  if (VAULT_TOKEN) headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-
-  const res = await fetch(`${AGENT_API}/v1/gateway${path}`, {
-    headers,
-    cache: "no-store",
-  });
+  headers.set("X-SA-Gateway", encodeGatewayHeader(record.credential));
+  const res = await authorizedFetch(`${AGENT_API}/v1/gateway${path}`, { headers });
 
   let json: GatewayEnvelope;
   try {

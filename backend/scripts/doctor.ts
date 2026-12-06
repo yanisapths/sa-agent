@@ -377,7 +377,7 @@ export function localChecks(snapshot: DoctorSnapshot): Check[] {
   checks.push(
     env.LANGSMITH_API_KEY
       ? check(OPTIONAL, "ok", "LangSmith", "tracing on")
-      : check(OPTIONAL, "warn", "LangSmith", "unset — traces and the cloud sandbox stay off"),
+      : check(OPTIONAL, "warn", "LangSmith", "unset — traces stay off"),
   );
 
   checks.push(...productChecks(snapshot));
