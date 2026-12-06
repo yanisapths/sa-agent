@@ -63,7 +63,9 @@ import {
   patchMessageFeedback,
   recordUserTurn,
   threadProductId,
+  titleFromText,
 } from "../internal/chats/service";
+import { recordFeatureTurn } from "../internal/metrics/service";
 import type { Connection } from "../contract/connection";
 import { harnessProfileFor } from "../internal/chat/execute";
 import {
@@ -344,6 +346,18 @@ function requestedWorkspaceId(body: Record<string, unknown>): string | undefined
   return raw.trim();
 }
 
+/**
+ * Groups turns from several threads into one feature for the metrics tables,
+ * usually the Jira key. Without one a thread is its own feature.
+ */
+function requestedFeatureKey(body: Record<string, unknown>): string | undefined {
+  const raw = body.featureKey;
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const key = raw.trim();
+  if (key.length > 128) throw new HttpError(400, "featureKey must be 128 characters or fewer.");
+  return key;
+}
+
 function requestedProductId(body: Record<string, unknown>): string | undefined {
   const raw = body.productId;
   if (typeof raw !== "string" || !raw.trim()) return undefined;
@@ -500,6 +514,7 @@ async function runStreamSegment(opts: {
     }
     dropChatRun(opts.run.threadId);
     await finishTurn({ run: opts.run, values: result.values, emit });
+    await recordFeatureTurn({ run: opts.run, values: result.values, status: "complete" });
     const usage = await usagePayload(
       opts.run.collector,
       opts.run.model,
@@ -511,10 +526,14 @@ async function runStreamSegment(opts: {
     emit({ event: "done", data: { status: "complete" } });
   } catch (err) {
     opts.run.executionMs += Date.now() - segmentStarted;
-    if (abort.signal.aborted || isAbortError(err)) {
-      throw abortError(clientGone, abort.signal);
-    }
-    throw err;
+    const failure =
+      abort.signal.aborted || isAbortError(err) ? abortError(clientGone, abort.signal) : err;
+    await recordFeatureTurn({
+      run: opts.run,
+      status: "error",
+      error: failure instanceof Error ? failure.message : String(failure),
+    });
+    throw failure;
   } finally {
     watchdog.stop();
     opts.req.off("close", onClose);
@@ -557,6 +576,7 @@ async function chatHandler(
     model = await requestedModel(body);
     phase = requestedPhase(body);
     style = requestedStyle(body);
+    const featureKey = requestedFeatureKey(body);
     const connections = await requestConnections(req);
     product = await resolveProduct(req.userId, requestedProductId(body));
     const workspace = await attachedWorkspace(
@@ -652,6 +672,11 @@ async function chatHandler(
       expiresAt: Date.now() + 30 * 60 * 1000,
       runId: newChatRunId(),
       claimRoot: true,
+      metrics: {
+        featureKey,
+        title: titleFromText(message),
+        decisions: { approve: 0, edit: 0, reject: 0 },
+      },
     };
 
     if (!streaming) {
@@ -673,6 +698,8 @@ async function chatHandler(
           onProgress: watchdog.bump,
         });
         executionMs = Date.now() - startedAt;
+        run.executionMs = executionMs;
+        await recordFeatureTurn({ run, values: result.values, status: "complete" });
         res.json({
           ok: true,
           threadId,
@@ -690,10 +717,15 @@ async function chatHandler(
             : {}),
         });
       } catch (err) {
-        if (abort.signal.aborted || isAbortError(err)) {
-          throw abortError(clientGone, abort.signal);
-        }
-        throw err;
+        const failure =
+          abort.signal.aborted || isAbortError(err) ? abortError(clientGone, abort.signal) : err;
+        run.executionMs = Date.now() - startedAt;
+        await recordFeatureTurn({
+          run,
+          status: "error",
+          error: failure instanceof Error ? failure.message : String(failure),
+        });
+        throw failure;
       } finally {
         watchdog.stop();
         req.off("close", onClose);
@@ -771,6 +803,7 @@ async function resumeHandler(
     if (run.connectionKinds.some((kind) => !resent.has(kind))) {
       throw new HttpError(409, "Reconnect to resume: this turn needs the product's connections again.");
     }
+    for (const decision of decisions) run.metrics.decisions[decision.type] += 1;
     if (streaming) {
       openSse(res);
       writeSse(res, { event: "thread", data: { threadId } });
@@ -816,6 +849,7 @@ async function resumeHandler(
             values: result.values,
             emit: (event) => writeSse(res, event),
           });
+          await recordFeatureTurn({ run, values: result.values, status: "complete" });
           const usage = await usagePayload(
             run.collector,
             run.model,
@@ -840,6 +874,8 @@ async function resumeHandler(
       });
       dropChatRun(threadId);
       await getChatSandboxManager().reap(threadId);
+      run.executionMs += Date.now() - segmentStarted;
+      await recordFeatureTurn({ run, values: finished.values, status: "complete" });
       res.json({
         ok: true,
         threadId,
@@ -850,7 +886,7 @@ async function resumeHandler(
           run.collector,
           run.model,
           run.phase,
-          run.executionMs + (Date.now() - segmentStarted),
+          run.executionMs,
           run.kind,
           run.product.slug,
         ),
@@ -865,10 +901,14 @@ async function resumeHandler(
       });
     } catch (err) {
       run.executionMs += Date.now() - segmentStarted;
-      if (abort.signal.aborted || isAbortError(err)) {
-        throw abortError(clientGone, abort.signal);
-      }
-      throw err;
+      const failure =
+        abort.signal.aborted || isAbortError(err) ? abortError(clientGone, abort.signal) : err;
+      await recordFeatureTurn({
+        run,
+        status: "error",
+        error: failure instanceof Error ? failure.message : String(failure),
+      });
+      throw failure;
     } finally {
       watchdog.stop();
       req.off("close", onClose);

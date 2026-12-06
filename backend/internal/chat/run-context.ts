@@ -5,6 +5,7 @@ import type { AgentKind } from "../../agents/route";
 import { type ChatStyle } from "../../agents/skill";
 import type { ResolvedProduct } from "../product/types";
 import type { ConnectionKind } from "../../contract/connection";
+import type { DecisionTally } from "../metrics/types";
 
 /** How long a paused HITL turn keeps its vault/workspace mounts. */
 const CONTEXT_TTL_MS = 30 * 60 * 1000;
@@ -39,6 +40,12 @@ export interface ChatRunContext {
    * root span. Resume hops must not reuse it.
    */
   claimRoot?: boolean;
+  /** Feature attribution and HITL decisions, summed across resume hops. */
+  metrics: {
+    featureKey?: string;
+    title: string;
+    decisions: DecisionTally;
+  };
 }
 
 const runs = new Map<string, ChatRunContext>();

@@ -1,0 +1,78 @@
+{
+  "id": "multi-product",
+  "title": "Multi-product support",
+  "source": "commit b4e1c59 (docs/sa/plan.md as approved)",
+  "input": "input.md",
+  "reference": "reference.md",
+  "known": {
+    "endpoints": [
+      "POST /chat",
+      "POST /chat/resume",
+      "POST /chat/feedback",
+      "GET /v1/chats",
+      "POST /v1/chats",
+      "GET /v1/chats/:threadId",
+      "DELETE /v1/chats/:threadId",
+      "GET /v1/gateway/models",
+      "GET /v1/gateway/quota",
+      "GET /v1/vault/folders",
+      "POST /v1/vault/folders",
+      "DELETE /v1/vault/folders/:folderId",
+      "POST /v1/vault/files",
+      "DELETE /v1/vault/files/:fileId",
+      "GET /v1/vault/mentions",
+      "GET /v1/artifacts/files",
+      "GET /v1/artifacts/files/:fileId",
+      "GET /v1/artifacts/files/:fileId/content",
+      "GET /v1/artifacts/files/:fileId/download",
+      "PUT /v1/artifacts/files/:fileId",
+      "POST /v1/artifacts/files/:fileId/copy",
+      "DELETE /v1/artifacts/files/:fileId",
+      "DELETE /v1/artifacts/files/:fileId/versions/:version",
+      "GET /v1/artifacts/mentions",
+      "GET /v1/workspaces",
+      "GET /v1/workspaces/mentions",
+      "POST /v1/workspaces/pick",
+      "POST /v1/workspaces",
+      "DELETE /v1/workspaces/:workspaceId",
+      "GET /v1/sounds/pending",
+      "GET /v1/sounds/ready"
+    ],
+    "tables": [
+      "workspaces",
+      "chat_threads",
+      "chat_messages",
+      "artifact_files",
+      "artifact_versions",
+      "vault_folders",
+      "vault_files"
+    ]
+  },
+  "expected": {
+    "newEndpoints": [
+      "GET /v1/products",
+      "POST /v1/products",
+      "POST /v1/products/import",
+      "POST /v1/products/:id/test",
+      "PATCH /v1/products/:id",
+      "DELETE /v1/products/:id"
+    ],
+    "newTables": ["products"],
+    "mustMention": [
+      "products",
+      "product_id",
+      "Default",
+      "AsyncLocalStorage",
+      "withProduct",
+      "capabilit",
+      "SA_PRODUCT_",
+      ".sa/product.json",
+      "products.sql",
+      "poolFor",
+      "simulate_impact"
+    ],
+    "mustCut": ["billing", "multi-user sharing"],
+    "diagrams": ["flowchart"]
+  },
+  "passThreshold": 0.8
+}

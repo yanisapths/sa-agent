@@ -24,6 +24,8 @@ agents/
       backend/          API and endpoint design
       system-analyst/   requirements, data models, SQL
       solution-architect/ architecture and diagrams
+      planning/         task breakdown; smart wins only
+      frontend-ui-engineering/ accessible, responsive, production-quality UI
       test-engineer/    test plans and fixtures
       system-model/     the code graph, impact analysis, decision records
       jira/             explicit Jira MCP — tickets and user stories only
@@ -349,7 +351,8 @@ bun run model:build                 # graph the repo containing cwd
 ### Chat
 
 - `POST /chat` — multipart or JSON: `message`, optional `files[]`, optional
-  `threadId`, optional `model`, optional `phase`.
+  `threadId`, optional `model`, optional `phase`, optional `featureKey`
+  (see [Feature metrics](#feature-metrics-authorization-bearer-token)).
 - `POST /chat/resume` — JSON: `threadId`, `decisions[]` (`approve` / `edit` /
   `reject`) after a HITL interrupt.
 
@@ -506,3 +509,54 @@ from stored messages.
 - `DELETE /v1/chats/:threadId` — messages cascade; artifacts are left in place
 
 Run `sql/chats.sql` in the Supabase SQL editor. Cursor is `updated_at|id`.
+
+### Feature metrics (`Authorization: Bearer <token>`)
+
+Per-feature delivery numbers for ROI. Run `sql/metrics.sql` first; until then
+`/chat` logs one warning and records nothing.
+
+Every signed-in `/chat` turn that runs a specialist writes a `feature_turns`
+row once it finishes, including HITL resumes. The row holds the phase, start
+and finish times, graph time, time paused on a human decision, tokens, cost,
+and how many HITL actions were approved, edited, or rejected. If the router
+picked the phase itself, it comes from the `task` calls. A turn is attributed
+to the feature named by `featureKey` (usually the Jira key). Without one, it
+goes to the feature its thread already belongs to, or to a new feature keyed
+by the thread id. Plain chat turns that run no specialist are not recorded. A
+turn left paused on an approval is recorded only when it is resumed.
+
+- `GET /v1/features?productId=` — `{ features, totals }`. Each feature has lead
+  time, agent and wait hours, cost, decision counts, and per-phase timestamps
+  with first-pass approval. `totals` compares `agent` and `manual` features
+  on median lead time, hours saved, first-pass plan rate, and escaped defects.
+- `POST /v1/features` — `{ featureKey, title?, mode?, baselineHours?, productId? }`.
+  Register before work starts so the as-is estimate exists up front. Use
+  `mode: "manual"` for the pilot's control group.
+- `GET /v1/features/:featureId`
+- `PATCH /v1/features/:featureId` — `title`, `mode`, `status`
+  (`active` / `shipped` / `abandoned`; `shipped` stamps `shippedAt`),
+  `baselineHours`, `actualHours`, `escapedDefects`, `shippedAt`.
+- `POST /v1/features/:featureId/gates` — `{ phase, outcome: "approved" | "rework", note? }`.
+  The human gate between phases. First-pass approval means the first gate
+  recorded for a phase was `approved`.
+
+## Planning grading set
+
+`agents/evaluators/planning/` grades a `plan.md` without a model, so a plan
+always gets the same score. Structure checks come from the `planning` skill:
+sections, Mermaid diagrams with quoted labels, task shape, checkpoints, and
+Impact and risk. Grounding and coverage come from the case: what existed
+before the feature, what the shipped feature added, and what it left out.
+A plan fails if it invents an endpoint or table, designs an out-of-scope
+item, or has no tasks, whatever its score.
+
+```bash
+bun run grade:plan                                              # calibrate: grade every reference plan
+bun run grade:plan --case multi-product --plan ../docs/sa/plan.md   # grade a generated plan
+bun run grade:plan --case multi-product --plan path/to/plan.md --record   # append to results.jsonl
+```
+
+A case is a folder in `cases/` with a `case.json` (schema in `grade.ts`), the
+`input.md` the plan phase receives, and optionally the `reference.md` the team
+approved. Build cases from shipped Jira tickets. Take `known` from the commit
+before the feature and `expected` from the commit that shipped it.

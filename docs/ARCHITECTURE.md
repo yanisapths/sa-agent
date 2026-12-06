@@ -292,8 +292,10 @@ work. Specialists load only the packages in their `PHASE` / `PVT_PHASE` row.
 | Skill | Who loads it |
 | --- | --- |
 | `system-analyst` | discuss, pvt-discuss |
+| `planning` | plan (task breakdown; smart wins only) |
 | `solution-architect` | plan |
 | `backend`, `backend-go`, `frontend` | execute, review (frontend when the change is the web app); pvt-plan / pvt-execute use `backend` |
+| `frontend-ui-engineering` | execute, review (web changes: accessibility, UI states, responsive layout, design-system adherence) |
 | `backend-code-review` | plan (design gate), review |
 | `golang-code-review` | review (Go PRs, architecture, test quality) |
 | `security-review` | review (auth, SQL, secrets, uploads, browser) |
@@ -410,8 +412,9 @@ Confirm Jira is not called from plan/execute.
 ### M2 — Plan
 
 From the approved discuss file, run `solution-architect`. Require a
-Mermaid flow and a numbered execute checklist in `docs/sa/plan.md`.
-Reject plans that invent endpoints.
+Mermaid flow and a numbered execute checklist, smart-win task list in `docs/sa/plan.md`: every task
+high impact and high feasibility, with acceptance criteria. Reject plans
+that invent endpoints or that design the items they cut.
 
 ### M3 — Execute on a cheap coder
 

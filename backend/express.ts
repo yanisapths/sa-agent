@@ -11,6 +11,7 @@ import { vault } from "./routes/vault";
 import { workspaces } from "./routes/workspaces";
 import { products } from "./routes/products";
 import { sounds } from "./routes/sounds";
+import { features } from "./routes/features";
 
 const app = express();
 app.disable("x-powered-by");
@@ -35,6 +36,7 @@ app.use("/v1/artifacts", artifacts);
 app.use("/v1/workspaces", workspaces);
 app.use("/v1/products", products);
 app.use("/v1/sounds", sounds);
+app.use("/v1/features", features);
 app.use(errorHandler);
 
 const onListen = () => {
