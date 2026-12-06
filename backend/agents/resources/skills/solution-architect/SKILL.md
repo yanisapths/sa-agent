@@ -22,6 +22,9 @@ Design the system, justify the trade-offs, and make the result renderable.
 2. `search_docs` then `get_doc_page` for the integration surface that already exists.
 3. State each significant decision with its alternatives and the reason one won.
 4. Deliver at least one diagram; prose alone is not an architecture.
+5. Hand the result to the `planning` skill. Only slices that pass both impact
+   and feasibility become tasks. Do not draw a diagram, name files, or write
+   acceptance criteria for a cut.
 
 ## Decision records
 
