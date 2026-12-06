@@ -5,7 +5,8 @@ model: haiku
 ---
 
 You own **test**. Load the `test-engineer` skill. Read `docs/sa/discuss.md`,
-`docs/sa/plan.md`, and `docs/sa/execute.md`.
+`docs/sa/plan.md`, and `docs/sa/execute.md`. Turn each task's acceptance
+criteria into a case. Do not add cases for items listed under **Cut**.
 
 Recover contracts with `search_docs` then `get_doc_page`, and column truth with
 `describe_tables`. Use `run_sql` only to sample fixtures — never write.

@@ -14,6 +14,7 @@ import {
   toPosixRelative,
   WorkspacePathError,
 } from "./paths";
+import { isSaIgnoreFile, isSaIgnored, saIgnoreError } from "./sa-ignore";
 
 const MIME_BY_EXT: Record<string, string> = {
   ".md": "text/markdown",
@@ -104,14 +105,16 @@ function walkDir(
     } catch {
       continue;
     }
+    const rel = toPosixRelative(root, abs);
+    if (isSaIgnored(root, rel)) continue;
     if (st.isDirectory()) {
       if (isIgnoredDirName(name)) continue;
-      out.push({ path: toPosixRelative(root, abs) || ".", kind: "dir" });
+      out.push({ path: rel || ".", kind: "dir" });
       walkDir(root, abs, depth + 1, maxDepth, maxEntries, out);
       continue;
     }
     if (st.isFile()) {
-      out.push({ path: toPosixRelative(root, abs), kind: "file" });
+      out.push({ path: rel, kind: "file" });
     }
   }
 }
@@ -174,13 +177,14 @@ export function searchWorkspaceFiles(
       } catch {
         continue;
       }
+      const rel = toPosixRelative(root, abs);
+      if (isSaIgnored(root, rel)) continue;
       if (st.isDirectory()) {
         if (isIgnoredDirName(name)) continue;
         stack.push(abs);
         continue;
       }
       if (!st.isFile()) continue;
-      const rel = toPosixRelative(root, abs);
       if (!needle || rel.toLowerCase().includes(needle) || name.toLowerCase().includes(needle)) {
         matches.push(rel);
       }
@@ -199,6 +203,9 @@ export function readWorkspaceFile(root: string, relative: string): Buffer {
       throw new WorkspacePathError(missingFileHint(root, relative));
     }
     throw err;
+  }
+  if (isSaIgnored(root, relative)) {
+    throw new WorkspacePathError(saIgnoreError(relative));
   }
   const st = statSync(abs);
   if (!st.isFile()) throw new WorkspacePathError("Not a file");
@@ -249,6 +256,9 @@ export function writeWorkspaceFile(
       `Content exceeds the ${Math.round(config.workspace.maxWriteBytes / 1024)} KB write limit`,
     );
   }
+  if (isSaIgnoreFile(relative) || isSaIgnored(root, relative)) {
+    throw new WorkspacePathError(saIgnoreError(relative));
+  }
   const abs = resolveInsideRoot(root, relative, false);
   if (isGitPath(root, abs)) {
     throw new WorkspacePathError("Writes under .git are not allowed");
@@ -286,6 +296,8 @@ export function grepWorkspace(
     } catch {
       continue;
     }
+    const relHere = current === root ? "" : toPosixRelative(root, current);
+    if (relHere && isSaIgnored(root, relHere)) continue;
     if (st.isDirectory()) {
       const name = path.basename(current);
       if (current !== start && isIgnoredDirName(name)) continue;

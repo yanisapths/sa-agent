@@ -35,7 +35,6 @@ export function chatAgentPrompt(caps: ProductCapabilities = ALL_CAPABILITIES): s
     "- Current date, time, or year: get_present_datetime. Never guess the year from training data.",
     "- Current facts, latest releases, or news: get_present_datetime, then web_search with that year in the query.",
     "- Jira: only when they name a ticket or ask for Jira.",
-    "- Shell / scratch commands: sandbox_exec. Isolated from the workspace; then reply with the result as type:text. Do not keep calling it.",
   ].filter((line): line is string => line !== null);
 
   return withNote(

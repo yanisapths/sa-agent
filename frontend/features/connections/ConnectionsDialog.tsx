@@ -221,7 +221,7 @@ export function ConnectionsDialog() {
       title={active ? `Connections · ${active.name}` : "Connections"}
       description={
         active?.isDefault
-          ? "Default reads backend/.env. Values entered here override it in this browser only."
+          ? "Default starts with no database and no schema index. Connect them here. Docs and Jira still read backend/.env until you override them."
           : "Each connector is optional. Without one, the agent says it is not connected instead of guessing."
       }
       onClose={closeDialog}

@@ -171,9 +171,11 @@ describe("resolveConnection", () => {
     );
   });
 
-  test("Default reads the global DATABASE_URL", () => {
-    const resolved = resolveConnection(defaultProduct(), "postgres", [], { DATABASE_URL: "postgresql://d@db/app" });
-    expect(resolved?.source).toBe("default");
+  test("Default does not take the global DATABASE_URL", () => {
+    expect(resolveConnection(defaultProduct(), "postgres", [], { DATABASE_URL: "postgresql://d@db/app" })).toBeUndefined();
+    expect(defaultProduct().index).toEqual({});
+    const resolved = resolveConnection(defaultProduct(), "postgres", [PG], {});
+    expect(resolved?.source).toBe("browser");
   });
 
   test("tools read connections from the request scope only", async () => {

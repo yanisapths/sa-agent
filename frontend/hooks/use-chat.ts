@@ -5,11 +5,12 @@ import { useChatSession } from "@/features/chat-session/ChatSessionProvider";
 import { useChatHistory } from "@/features/chats/ChatHistoryProvider";
 import { titleFromText } from "@/features/chats/types";
 import { canSendConnections, encodeConnectionsHeader } from "@/features/connections/store";
+import { canSendGateway, encodeGatewayHeader, loadGateway } from "@/features/gateway/credential-store";
 import { markFirstMessage } from "@/features/onboarding/progress";
 import { useProduct } from "@/features/product/ProductProvider";
 import { type ChatUsage } from "@/features/gateway/types";
 import { type ChatArtifact as StoredArtifact } from "@/features/artifacts/types";
-import { AGENT_API, VAULT_TOKEN } from "@/lib/api";
+import { AGENT_API, authHeaders, authorizedFetch, userFacingApiError } from "@/lib/api";
 import { type ChatArtifact } from "@/lib/chat-response";
 import { CONNECTIONS_HEADER, type Connection } from "@/lib/connection";
 import {
@@ -371,13 +372,6 @@ function artifactToPart(
   return parseMarkdownApiSpec(rawText) ?? ({ type: "text", text: rawText } as UIPart);
 }
 
-function authHeaders(): Headers {
-  const headers = new Headers();
-  if (VAULT_TOKEN) headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-  headers.set("Accept", "text/event-stream");
-  return headers;
-}
-
 const THREAD_PRODUCT_CONFLICT = /belongs to another product/i;
 const RECONNECT_TO_RESUME = /reconnect to resume/i;
 
@@ -499,6 +493,18 @@ export const useChat = () => {
     },
     [connections],
   );
+
+  const withGateway = useCallback(async (headers: Headers): Promise<Headers> => {
+    const record = await loadGateway();
+    if (record.status !== "ready") {
+      throw new Error("Connect an AI provider key before chatting.");
+    }
+    if (!canSendGateway(AGENT_API)) {
+      throw new Error("Provider key not sent: the backend is not on localhost or HTTPS.");
+    }
+    headers.set("X-SA-Gateway", encodeGatewayHeader(record.credential));
+    return headers;
+  }, []);
 
   const stop = useCallback(() => {
     turnRef.current += 1;
@@ -799,9 +805,10 @@ export const useChat = () => {
       if (workspaceId) formData.append("workspaceId", workspaceId);
       formData.append("productId", activeId);
 
-      const res = await fetch(`${AGENT_API}/chat`, {
+      const headers = await withGateway(await authHeaders({ Accept: "text/event-stream" }));
+      const res = await authorizedFetch(`${AGENT_API}/chat`, {
         method: "POST",
-        headers: withConnections(authHeaders()),
+        headers: withConnections(headers),
         body: formData,
         signal: abort.signal,
       });
@@ -824,10 +831,7 @@ export const useChat = () => {
           parts: [
             {
               type: "text",
-              text:
-                err instanceof Error
-                  ? `Could not reach the agent: ${err.message}`
-                  : "Could not reach the agent.",
+              text: userFacingApiError(err, "Could not reach the agent"),
             },
           ],
           ...thoughtClosed(current),
@@ -860,9 +864,13 @@ export const useChat = () => {
     const abort = new AbortController();
     abortRef.current = abort;
     try {
-      const headers = authHeaders();
-      headers.set("Content-Type", "application/json");
-      const res = await fetch(`${AGENT_API}/chat/resume`, {
+      const headers = await withGateway(
+        await authHeaders({
+          Accept: "text/event-stream",
+          "Content-Type": "application/json",
+        }),
+      );
+      const res = await authorizedFetch(`${AGENT_API}/chat/resume`, {
         method: "POST",
         headers: withConnections(headers),
         body: JSON.stringify({ threadId: currentThread, decisions }),
@@ -888,10 +896,7 @@ export const useChat = () => {
         parts: [
           {
             type: "text",
-            text:
-              err instanceof Error
-                ? `Could not resume: ${err.message}`
-                : "Could not resume.",
+            text: userFacingApiError(err, "Could not resume"),
           },
         ],
         ...thoughtClosed(current),
@@ -912,12 +917,9 @@ export const useChat = () => {
   ): Promise<void> => {
     const thread = threadRef.current;
     if (!thread) throw new Error("No active thread.");
-    const headers = new Headers();
-    if (VAULT_TOKEN) headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-    headers.set("Content-Type", "application/json");
-    const res = await fetch(`${AGENT_API}/chat/feedback`, {
+    const res = await authorizedFetch(`${AGENT_API}/chat/feedback`, {
       method: "POST",
-      headers,
+      headers: await authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         threadId: thread,
         ...(runId ? { runId } : {}),

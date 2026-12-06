@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from "react";
-import { Bot, User, FileText, GitBranch, Download } from "lucide-react";
+import { useEffect, useState } from "react";
+import { User, FileText, GitBranch, Download } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { type ChatUsage } from "@/features/gateway/types";
@@ -16,7 +16,6 @@ import { PlanPanel, ThoughtPanel } from "./thought-panel";
 import {
   type ChatFeedback,
   type InterruptPayload,
-  type SandboxRun,
   type ThoughtStep,
   type UserScore,
 } from "@/lib/chat-stream";
@@ -46,8 +45,6 @@ export interface UIMessage {
   interrupt?: InterruptPayload;
   /** LangSmith presigned URLs and any submitted score for this turn. */
   feedback?: ChatFeedback;
-  /** Sandbox execution results from this turn. */
-  sandboxRuns?: SandboxRun[];
 }
 
 export interface ApiSpecPart extends UIMessagePart {
@@ -93,19 +90,6 @@ export interface CodePart extends UIMessagePart {
   code: string;
 }
 
-export interface SandboxRunPart extends UIMessagePart {
-  type: "sandbox-run";
-  runId: string;
-  command: string;
-  status: "queued" | "running" | "completed" | "error";
-  stdout?: string;
-  stderr?: string;
-  exitCode?: number;
-  error?: string;
-  duration?: number;
-  startedAt?: number;
-}
-
 export type UIPart =
   | UIMessagePart
   | ApiSpecPart
@@ -113,8 +97,7 @@ export type UIPart =
   | ImagePart
   | FilePart
   | DiagramPart
-  | CodePart
-  | SandboxRunPart;
+  | CodePart;
 
 
 const cn = (...c: (string | false | undefined | null)[]) =>
@@ -577,92 +560,6 @@ function ArtifactChips({ artifacts }: { artifacts: ChatArtifact[] }) {
 }
 
 
-function SandboxRunDisplay({ part }: { part: SandboxRunPart }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const statusColor =
-    part.status === "completed" && part.exitCode === 0
-      ? "text-emerald-600 bg-emerald-50"
-      : part.status === "error" || (part.exitCode && part.exitCode !== 0)
-        ? "text-red-600 bg-red-50"
-        : part.status === "running" || part.status === "queued"
-          ? "text-blue-600 bg-blue-50"
-          : "text-muted";
-
-  const hasOutput = Boolean(part.stdout || part.stderr || part.error);
-
-  return (
-    <div className="bg-surface/5 rounded-lg border border-border overflow-hidden">
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full px-3 py-2 flex items-center justify-between hover:bg-surface/10 transition-colors text-left"
-      >
-        <div className="flex items-center gap-2 flex-1 min-w-0">
-          <span className="text-xs font-mono text-muted">$</span>
-          <code className="text-xs font-mono truncate">{part.command}</code>
-          <span
-            className={cn(
-              "text-xs font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap",
-              statusColor,
-            )}
-          >
-            {part.status === "completed" && part.exitCode === 0
-              ? "Exit 0"
-              : part.status === "completed"
-                ? `Exit ${part.exitCode}`
-                : part.status === "error"
-                  ? "Error"
-                  : part.status.charAt(0).toUpperCase() + part.status.slice(1)}
-          </span>
-          {part.duration && (
-            <span className="text-xs text-muted ml-auto whitespace-nowrap">
-              {part.duration}ms
-            </span>
-          )}
-        </div>
-        {hasOutput && (
-          <span
-            className={cn(
-              "text-muted text-xs transition-transform",
-              isOpen && "rotate-180",
-            )}
-          >
-            ▾
-          </span>
-        )}
-      </button>
-
-      {isOpen && hasOutput && (
-        <div className="border-t border-border px-3 py-2 bg-surface/5 space-y-2">
-          {part.stdout && (
-            <div>
-              <p className="text-xs text-muted mb-1 font-mono">stdout</p>
-              <pre className="text-xs bg-surface/10 rounded p-2 overflow-x-auto max-h-[200px] overflow-y-auto">
-                {part.stdout}
-              </pre>
-            </div>
-          )}
-          {part.stderr && (
-            <div>
-              <p className="text-xs text-muted mb-1 font-mono">stderr</p>
-              <pre className="text-xs bg-surface/10 rounded p-2 overflow-x-auto max-h-[200px] overflow-y-auto text-red-600">
-                {part.stderr}
-              </pre>
-            </div>
-          )}
-          {part.error && (
-            <div>
-              <p className="text-xs text-muted mb-1 font-mono">error</p>
-              <pre className="text-xs bg-surface/10 rounded p-2 overflow-x-auto max-h-[200px] overflow-y-auto text-red-600">
-                {part.error}
-              </pre>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function MessagePart({ part }: { part: UIPart }) {
   if (part.type === "diagram")
     return <DiagramDisplay part={part as DiagramPart} />;
@@ -670,8 +567,6 @@ function MessagePart({ part }: { part: UIPart }) {
     return <ApiSpecDisplay part={part as ApiSpecPart} />;
   if (part.type === "sql") return <SqlDisplay part={part as SqlPart} />;
   if (part.type === "code") return <CodeDisplay part={part as CodePart} />;
-  if (part.type === "sandbox-run")
-    return <SandboxRunDisplay part={part as SandboxRunPart} />;
 
   if (part.type === "image") {
     const p = part as ImagePart;
@@ -722,6 +617,70 @@ function MessagePart({ part }: { part: UIPart }) {
 }
 
 
+const FACE_LOOP = ["NORMAL", "LOOK_UP", "SIDE_EYES"] as const;
+
+type BotReactionName = (typeof FACE_LOOP)[number] | "SHY_AWAY" | "NAP";
+
+const BOT_REACTION_SRC: Record<BotReactionName, string> = {
+  NORMAL: "/assets/bot_reactions/NORMAL.png",
+  LOOK_UP: "/assets/bot_reactions/LOOK_UP.png",
+  SIDE_EYES: "/assets/bot_reactions/SIDE_EYES.png",
+  SHY_AWAY: "/assets/bot_reactions/SHY_AWAY.png",
+  NAP: "/assets/bot_reactions/NAP.png",
+};
+
+const FACE_MS = 1800;
+const AWAKE_MS = 30 * 1000;
+const NAP_MS = 3 * 1000;
+const PERIOD_MS = AWAKE_MS + NAP_MS;
+
+function BotReaction() {
+  const [hovered, setHovered] = useState(false);
+  const [frame, setFrame] = useState(0);
+  const [napping, setNapping] = useState(false);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setFrame((n) => n + 1), FACE_MS);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    let timer = 0;
+    const arm = () => {
+      const phase = Date.now() % PERIOD_MS;
+      const asleep = phase >= AWAKE_MS;
+      setNapping(asleep);
+      timer = window.setTimeout(arm, (asleep ? PERIOD_MS - phase : AWAKE_MS - phase) + 20);
+    };
+    arm();
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const reaction: BotReactionName = hovered
+    ? "SHY_AWAY"
+    : napping
+      ? "NAP"
+      : FACE_LOOP[frame % FACE_LOOP.length];
+
+  return (
+    <div
+      className="mt-0.5 flex h-16 w-16 shrink-0 items-center justify-center"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <span className="block h-10 w-10 overflow-hidden rounded-full">
+        <Image
+          src={BOT_REACTION_SRC[reaction]}
+          alt=""
+          width={96}
+          height={96}
+          className="h-full w-full origin-center object-cover"
+        />
+      </span>
+    </div>
+  );
+}
+
 export function ChatMessage({
   message,
   isStreaming = false,
@@ -745,20 +704,13 @@ export function ChatMessage({
         isUser ? "flex-row-reverse" : "flex-row",
       )}
     >
-      <div
-        className={cn(
-          "flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center mt-0.5 border",
-          isUser
-            ? "bg-muted/15 border-border"
-            : "bg-light/10 dark:bg-light/15 border-light/40",
-        )}
-      >
-        {isUser ? (
-          <User className="w-3.5 h-3.5 text-foreground" />
-        ) : (
-          <Bot className="w-3.5 h-3.5 text-primary dark:text-light" />
-        )}
-      </div>
+      {isUser ? (
+        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted/15">
+          <User className="h-3.5 w-3.5 text-foreground" />
+        </div>
+      ) : (
+        <BotReaction />
+      )}
       <div
         className={cn(
           "flex flex-col gap-2 max-w-[85%]",

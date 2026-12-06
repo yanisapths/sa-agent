@@ -31,6 +31,8 @@ function connectSources(apiUrl: string, isDev: boolean): string {
       // Keep the parsed origin only.
     }
   }
+  const supabaseOrigin = originOf(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "");
+  if (supabaseOrigin) origins.add(supabaseOrigin);
   if (isDev) {
     origins.add("ws:");
     origins.add("wss:");

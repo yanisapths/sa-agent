@@ -2,6 +2,7 @@ import { Router } from "express";
 import multer from "multer";
 import { config } from "../../config";
 import { requireAuth } from "../../middleware/requireAuth";
+import { rateLimit } from "../../middleware/rateLimit";
 import { createFolderHandler } from "./create-folder";
 import { deleteFileHandler } from "./delete-file";
 import { deleteFolderHandler } from "./delete-folder";
@@ -16,6 +17,7 @@ const upload = multer({
 });
 
 vault.use(requireAuth);
+vault.use(rateLimit);
 
 vault.get("/folders", listFoldersHandler);
 vault.post("/folders", createFolderHandler);

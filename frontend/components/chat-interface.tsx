@@ -68,7 +68,7 @@ export function ChatInterface() {
   const lastMessage = messages.at(-1);
   const waitingForApproval =
     status === "waiting" && lastMessage?.role === "assistant";
-  const { models, model, setModel, refreshQuota } = useGateway();
+  const { models, model, setModel, refreshQuota, providerStatus, openProviderDialog } = useGateway();
   const { attached } = useWorkspace();
   const [input, setInput] = useState("");
   /** Caveman is on until the human dismisses the chip. */
@@ -82,6 +82,10 @@ export function ChatInterface() {
     style?: string,
   ) => {
     if ((!text.trim() && attachments.length === 0) || isLoading) return;
+    if (providerStatus !== "ready") {
+      openProviderDialog();
+      return;
+    }
     void sendMessage({
       text,
       attachments,

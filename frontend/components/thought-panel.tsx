@@ -83,11 +83,6 @@ const VERBS: Record<string, VerbSet> = {
     done: "Searched Jira",
     allow: "searching Jira",
   },
-  sandbox_exec: {
-    live: "Running in sandbox",
-    done: "Ran in sandbox",
-    allow: "running in sandbox",
-  },
   build_system_model: {
     live: "Building the system model",
     done: "Built the system model",

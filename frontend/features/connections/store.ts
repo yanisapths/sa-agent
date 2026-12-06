@@ -279,6 +279,37 @@ export function clearConnections(productId: string): void {
   notify(productId);
 }
 
+function storageKeys(storage: Storage): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key?.startsWith(PREFIX)) keys.push(key);
+  }
+  return keys;
+}
+
+/** Drops every product connection in IndexedDB, localStorage, and sessionStorage. */
+export async function clearAllConnections(): Promise<void> {
+  unlocked.clear();
+  deviceKeyPromise = null;
+  try {
+    for (const key of storageKeys(window.localStorage)) window.localStorage.removeItem(key);
+  } catch {
+    // Storage disabled.
+  }
+  try {
+    for (const key of storageKeys(window.sessionStorage)) window.sessionStorage.removeItem(key);
+  } catch {
+    // Storage disabled.
+  }
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.deleteDatabase(DB_NAME);
+    request.onsuccess = () => resolve();
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+  });
+}
+
 // --- transport ----------------------------------------------------------------------
 
 /** Plain HTTP is fine only on this machine; anything else must be HTTPS. */

@@ -1,4 +1,4 @@
-import { AGENT_API, VAULT_TOKEN } from "@/lib/api";
+import { AGENT_API, authorizedFetch } from "@/lib/api";
 import { type Connection } from "@/lib/connection";
 import {
   type ConnectionTest,
@@ -20,14 +20,10 @@ async function productRequest<T>(
   if (!headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (VAULT_TOKEN) {
-    headers.set("Authorization", `Bearer ${VAULT_TOKEN}`);
-  }
 
-  const res = await fetch(`${AGENT_API}/v1/products${path}`, {
+  const res = await authorizedFetch(`${AGENT_API}/v1/products${path}`, {
     ...init,
     headers,
-    cache: "no-store",
   });
 
   let json: ProductApiResponse<T>;

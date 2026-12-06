@@ -46,15 +46,13 @@ created or materially changed, and keep refactors separate from product changes 
 
 These are the established technologies in this repository:
 
-- Next.js 15 App Router
-- React 18
+- Next.js 16 App Router
+- React 19
 - TypeScript in strict mode
-- Static export via `output: "export"`
 - Bun for installing dependencies and running scripts
-- Tailwind CSS 3, Sass, and Tailwind Variants
-- Aster design system built primarily on HeroUI
-- TanStack Query for remote/server state
-- Axios-based HTTP clients
+- Tailwind CSS
+- Radix primitives for interactive controls
+- `fetch` through `authorizedFetch` in `lib/api.ts` (bearer from the Supabase session)
 - React Hook Form and Zod for forms
 - Zustand and React context for shared client state
 - Prettier with import sorting and Tailwind class sorting
@@ -464,15 +462,9 @@ Memoization has a maintenance and runtime cost. Trivial calculations should rema
 
 ### Service layer
 
-API calls belong in `src/services` or a feature-local service module:
+API calls belong in a feature-local `service.ts`. This app uses `fetch` via `authorizedFetch` (`lib/api.ts`), which attaches `Authorization: Bearer` from the Supabase session (or `NEXT_PUBLIC_VAULT_TOKEN` during `next dev` only). It handles `401`, `403` not-invited, and `429`. Do not call `fetch` with a copied vault token.
 
-```ts
-export const getSessionSummary = async () => {
-  return HttpClient.get<APIGetResponse<SessionSummary>>("/v2/summary/session");
-};
-```
-
-- Reuse the configured HTTP client.
+- Call the backend with `authorizedFetch` from `lib/api.ts`.
 - Type request parameters and response bodies.
 - Keep URL construction and transport details out of components.
 - Do not show toasts, navigate, or update UI state from a low-level endpoint function.
@@ -486,7 +478,7 @@ Use queries for reads and mutations for writes.
 - Query keys must be stable arrays and include every parameter used by the query function.
 - Prefer a feature-level query-key factory for a family of related queries.
 - Use `enabled` when required inputs are unavailable.
-- Return useful domain data from the query function rather than repeatedly unwrapping Axios responses in components.
+- Return useful domain data from the query function rather than unwrapping HTTP responses in components.
 - Invalidate or update the narrowest relevant query after a successful mutation.
 - Do not copy query data into local state unless the user is editing a snapshot or there is another clear ownership
   reason.

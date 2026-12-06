@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { loadGateway, subscribeGateway, type GatewayRecord } from "./credential-store";
+import { ProviderDialog } from "./ProviderDialog";
 import { gatewayService } from "./service";
 import { type GatewayModel, type GatewayQuota } from "./types";
 
@@ -27,6 +29,9 @@ interface GatewayContextValue {
   /** `null` means the backend's configured default. */
   model: string | null;
   setModel: (model: string | null) => void;
+  providerStatus: GatewayRecord["status"] | "loading";
+  providerLabel: string | null;
+  openProviderDialog: () => void;
 }
 
 const GatewayContext = createContext<GatewayContextValue | null>(null);
@@ -58,8 +63,42 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   const [model, setModelState] = useState<string | null>(() =>
     typeof window === "undefined" ? null : readStoredModel(),
   );
+  const [provider, setProvider] = useState<GatewayRecord | "loading">("loading");
+  const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    const refresh = () => {
+      void loadGateway().then((record) => {
+        if (cancelled) return;
+        setProvider(record);
+        if (record.status === "ready") {
+          setDialogOpen(false);
+          return;
+        }
+        setModels([]);
+        setModelsState("ready");
+        setQuota(null);
+        setQuotaError(
+          record.status === "locked"
+            ? "Unlock the AI provider key to see its budget."
+            : "Connect an AI provider to see its budget.",
+        );
+        setQuotaState("ready");
+      });
+    };
+    refresh();
+    const unsubscribe = subscribeGateway(refresh);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  const connected = typeof provider !== "string" && provider.status === "ready";
+
+  useEffect(() => {
+    if (provider === "loading" || !connected) return;
     let cancelled = false;
     gatewayService
       .listModels()
@@ -76,16 +115,17 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [connected, provider]);
 
   useEffect(() => {
+    if (provider === "loading" || !connected) return;
     let cancelled = false;
     gatewayService
       .getQuota()
       .then((data) => {
         if (cancelled) return;
         setQuota(data);
-        setQuotaError(null);
+        setQuotaError(data ? null : "This provider has no budget meter.");
         setQuotaState("ready");
       })
       .catch((err: unknown) => {
@@ -97,7 +137,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [quotaNonce]);
+  }, [quotaNonce, connected, provider]);
 
   const refreshQuota = useCallback(() => setQuotaNonce((value) => value + 1), []);
 
@@ -105,6 +145,9 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     storeModel(next);
     setModelState(next);
   }, []);
+
+  const providerStatus: GatewayContextValue["providerStatus"] =
+    provider === "loading" ? "loading" : provider.status;
 
   const value = useMemo(
     () => ({
@@ -116,11 +159,24 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
       refreshQuota,
       model,
       setModel,
+      providerStatus,
+      providerLabel: provider !== "loading" && provider.status === "ready" ? provider.label : null,
+      openProviderDialog: () => setDialogOpen(true),
     }),
-    [models, modelsState, quota, quotaState, quotaError, refreshQuota, model, setModel],
+    [models, modelsState, quota, quotaState, quotaError, refreshQuota, model, setModel, provider, providerStatus],
   );
 
-  return <GatewayContext.Provider value={value}>{children}</GatewayContext.Provider>;
+  return (
+    <GatewayContext.Provider value={value}>
+      {children}
+      <ProviderDialog
+        open={dialogOpen}
+        record={provider === "loading" ? { status: "empty" } : provider}
+        onClose={() => setDialogOpen(false)}
+        onSaved={() => setDialogOpen(false)}
+      />
+    </GatewayContext.Provider>
+  );
 }
 
 export function useGateway(): GatewayContextValue {

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/requireAuth";
+import { rateLimit } from "../../middleware/rateLimit";
 import { createWorkspaceHandler } from "./create";
 import { deleteWorkspaceHandler } from "./delete";
 import { listWorkspacesHandler } from "./list";
@@ -9,6 +10,7 @@ import { pickFolderHandler } from "./pick";
 const workspaces = Router();
 
 workspaces.use(requireAuth);
+workspaces.use(rateLimit);
 
 workspaces.get("/", listWorkspacesHandler);
 workspaces.get("/mentions", listMentionsHandler);
