@@ -1,5 +1,12 @@
 import { SignIn } from "@/features/auth/SignInButton";
+import { type Metadata } from "next";
 import { Suspense } from "react";
+
+export const metadata: Metadata = {
+  title: "Login - GRDW",
+  description: "Login to your GRDW account.",
+};
+
 
 export default function LoginPage() {
   return (

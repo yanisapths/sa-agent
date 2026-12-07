@@ -16,8 +16,8 @@ export const grdwTheme = {
     decoration: "gradient" as const,
   },
   favicon: {
-    light: "/assets/favicon-light.svg",
-    dark: "/assets/favicon-dark.svg",
+    light: "/logo/favicon-light.svg",
+    dark: "/logo/favicon-dark.svg",
   },
 } as const;
 
