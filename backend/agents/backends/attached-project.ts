@@ -25,6 +25,8 @@ import {
   isSaIgnored,
   saIgnoreError,
 } from "../../internal/workspace/sa-ignore";
+import { isBrowserRoot } from "../../internal/workspace/source";
+import { browserFolderBackend, type BrowserFolderBackend } from "./browser-folder";
 
 export { toVirtualPath } from "../../internal/workspace/paths";
 
@@ -41,7 +43,8 @@ const STATE_PREFIXES = [
 
 const disks = new Map<string, FilesystemBackend>();
 
-function diskFor(root: string): FilesystemBackend {
+function diskFor(root: string): FilesystemBackend | BrowserFolderBackend {
+  if (isBrowserRoot(root)) return browserFolderBackend;
   const cached = disks.get(root);
   if (cached) return cached;
   const created = new FilesystemBackend({
@@ -82,7 +85,7 @@ function ignoredPath(filePath: string): boolean {
   return filePath.split("/").some((part) => IGNORE_DIR_NAMES.has(part));
 }
 
-type AnyBackend = StateBackend | FilesystemBackend;
+type AnyBackend = StateBackend | FilesystemBackend | BrowserFolderBackend;
 
 /**
  * Default Deep Agent filesystem: the attached product repo when a folder is
@@ -155,7 +158,7 @@ export class AttachedProjectBackend {
     const target = this.target(filePath);
     const blocked = this.blockDiskWrite(target.root, target.path);
     if (blocked) return { error: blocked };
-    if (target.root) {
+    if (target.root && !isBrowserRoot(target.root)) {
       try {
         const rel = target.path.replace(/^\/+/, "") || ".";
         writeWorkspaceFile(target.root, rel, content);
@@ -336,14 +339,14 @@ export class AttachedProjectBackend {
   }
 
   private pathExcluded(root: string | undefined, virtualPath: string): boolean {
-    if (!root) return false;
+    if (!root || isBrowserRoot(root)) return false;
     const rel = virtualPath.replace(/^\/+/, "").replace(/\/+$/, "");
     if (!rel || rel === ".") return false;
     return isSaIgnored(root, rel);
   }
 
   private blockDiskWrite(root: string | undefined, virtualPath: string) {
-    if (!root) return undefined;
+    if (!root || isBrowserRoot(root)) return undefined;
     try {
       const rel = virtualPath.replace(/^\/+/, "") || ".";
       if (isSaIgnoreFile(rel) || isSaIgnored(root, rel)) {

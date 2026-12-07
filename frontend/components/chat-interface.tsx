@@ -94,6 +94,7 @@ export function ChatInterface() {
       phase,
       style,
       workspaceId: attached?.id,
+      browserFolder: attached?.source === "browser",
       onSettled: refreshQuota,
     });
     setInput("");

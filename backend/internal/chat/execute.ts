@@ -10,6 +10,13 @@ import { withGateway, type GatewayCredential } from "../gateway/credential";
 import { withLlmSession } from "../gateway/session";
 import { withVaultMount, type VaultMount } from "../vault/mount";
 import { withWorkspaceRoot } from "../workspace/runtime";
+import {
+  closeFolderBridge,
+  openFolderBridge,
+  withFolderBridge,
+  type FolderBridge,
+} from "../workspace/bridge";
+import { isBrowserRoot } from "../workspace/source";
 import type { ChatSseEvent } from "./events";
 import { recordAssistantTurn } from "../chats/service";
 import { persistTurnArtifacts, artifactFromState } from "./finalize";
@@ -165,18 +172,33 @@ function withMounts<T>(
   connections: readonly Connection[],
   gateway: GatewayCredential | undefined,
   fn: () => Promise<T>,
+  bridge?: FolderBridge,
 ): Promise<T> {
   const runTurn = () =>
     withLlmSession(run.threadId, () =>
       withProduct(run.product, () =>
         withConnections(connections, () =>
           withWorkspaceRoot(run.workspaceRoot, () =>
-            withVaultMount(run.vaultMount, fn),
+            withFolderBridge(bridge, () => withVaultMount(run.vaultMount, fn)),
           ),
         ),
       ),
     );
   return gateway ? withGateway(gateway, runTurn) : runTurn();
+}
+
+/** A browser folder is only reachable through the tab reading this stream. */
+function folderBridgeFor(
+  run: AgentRunConfig,
+  emit: (event: ChatSseEvent) => void,
+  onProgress?: () => void,
+): FolderBridge | undefined {
+  if (!isBrowserRoot(run.workspaceRoot) || !run.userId) return undefined;
+  return openFolderBridge({
+    userId: run.userId,
+    send: (data) => emit({ event: "workspace_request", data }),
+    onActivity: onProgress,
+  });
 }
 
 function toActionRequests(
@@ -211,20 +233,27 @@ export async function streamAgentTurn(opts: {
   const mapper = createStreamMapper();
   const cfg = invokeConfig(opts.run, opts.signal, opts.onProgress);
   opts.run.claimRoot = false;
+  const bridge = folderBridgeFor(opts.run, opts.emit, opts.onProgress);
 
   try {
-    await withMounts(opts.run, connections, opts.gateway, async () => {
-      const stream = await agent.stream(inputWithStyle(opts.input, opts.run) as never, {
-        ...cfg,
-        streamMode: ["messages", "updates", "values"],
-        subgraphs: true,
-      });
-      for await (const chunk of stream) {
-        opts.onProgress?.();
-        if (opts.signal.aborted) break;
-        mapper.push(parseStreamChunk(chunk), opts.emit, opts.run.model);
-      }
-    });
+    await withMounts(
+      opts.run,
+      connections,
+      opts.gateway,
+      async () => {
+        const stream = await agent.stream(inputWithStyle(opts.input, opts.run) as never, {
+          ...cfg,
+          streamMode: ["messages", "updates", "values"],
+          subgraphs: true,
+        });
+        for await (const chunk of stream) {
+          opts.onProgress?.();
+          if (opts.signal.aborted) break;
+          mapper.push(parseStreamChunk(chunk), opts.emit, opts.run.model);
+        }
+      },
+      bridge,
+    );
   } catch (err) {
     if (opts.signal.aborted || isAbortError(err)) throw err;
     if (isGraphRecursion(err)) {
@@ -234,6 +263,8 @@ export async function streamAgentTurn(opts: {
       );
     }
     throw err;
+  } finally {
+    if (bridge) closeFolderBridge(bridge);
   }
 
   const snapshot = await checkpointGraph(agent).getState({

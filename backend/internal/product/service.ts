@@ -20,12 +20,19 @@ import {
 } from "../../agents/resources/mcp/jira-api";
 import { HttpError, throwIfError } from "../httpError";
 import { assertWorkspaceRoot } from "../workspace/paths";
+import { isBrowserRoot } from "../workspace/source";
 import { listWorkspaces } from "../workspace/service";
 import { databaseTarget } from "../../scripts/doctor";
 import { capabilitiesOf } from "./capabilities";
 import { resolveConnection, scrubSecrets, withConnections } from "./connections";
 import { defaultProduct, isDefaultId } from "./default";
-import { findProductFile, loadProductFile, repoRootOf } from "./profile-file";
+import {
+  findProductFile,
+  loadProductFile,
+  parseProductProfile,
+  PRODUCT_FILE,
+  repoRootOf,
+} from "./profile-file";
 import { withProduct } from "./runtime";
 import {
   DEFAULT_PRODUCT_ID,
@@ -441,6 +448,21 @@ export function importProfile(folder: string): ImportedProfile {
   }
 }
 
+/** Same prefill for a folder picked in the browser: the tab read the file, this validates it. */
+export function importProfileText(text: string): ImportedProfile {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    throw new HttpError(400, `${PRODUCT_FILE} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    return { path: "", found: true, profile: parseProductProfile(raw) };
+  } catch (err) {
+    throw new HttpError(400, err instanceof Error ? err.message : "Invalid .sa/product.json");
+  }
+}
+
 // --- connection test -----------------------------------------------------------
 
 export type TestRow = { ok: boolean | null; detail: string };
@@ -531,7 +553,9 @@ export async function testConnections(
               counts: counts.map(({ name, count }) => ({ name, count })),
             };
 
-      const repoErrors = product.repos.flatMap((repo) => {
+      const diskRepos = product.repos.filter((repo) => !isBrowserRoot(repo.path));
+      const browserRepos = product.repos.length - diskRepos.length;
+      const repoErrors = diskRepos.flatMap((repo) => {
         try {
           assertWorkspaceRoot(repo.path);
           return [];
@@ -539,12 +563,19 @@ export async function testConnections(
           return [`${repo.name}: ${err instanceof Error ? err.message : "not readable"}`];
         }
       });
+      const browserNote =
+        browserRepos > 0 ? `${browserRepos} folder(s) on your computer, read through this tab` : "";
       const repos: TestRow =
         product.repos.length === 0
           ? skipped("no repos attached")
           : repoErrors.length > 0
             ? { ok: false, detail: repoErrors.join("; ") }
-            : { ok: true, detail: `${product.repos.length} repo(s) readable` };
+            : diskRepos.length === 0
+              ? skipped(browserNote)
+              : {
+                  ok: true,
+                  detail: [`${diskRepos.length} repo(s) readable`, browserNote].filter(Boolean).join("; "),
+                };
 
       return { db, docs, jira, index, repos };
     }),

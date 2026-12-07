@@ -40,6 +40,7 @@ import { type GatewayModel } from "@/features/gateway/types";
 import { useChatMentions } from "@/features/artifacts/useChatMentions";
 import { AddFolderDialog } from "@/features/workspace/AddFolderDialog";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { workspaceLocation } from "@/features/workspace/types";
 
 export interface Attachment {
   id: string;
@@ -350,7 +351,7 @@ export function ChatInput({
                     >
                       <span className="font-medium truncate">{ws.name}</span>
                       <span className="text-[11px] text-muted truncate">
-                        {ws.path}
+                        {workspaceLocation(ws)}
                       </span>
                     </button>
                   </li>
@@ -392,7 +393,7 @@ export function ChatInput({
                         {attached.name}
                       </p>
                       <p className="text-[10px] text-muted-foreground truncate">
-                        {attached.path}
+                        {workspaceLocation(attached)}
                       </p>
                     </div>
                     <button
@@ -588,8 +589,8 @@ export function ChatInput({
       <AddFolderDialog
         open={addFolderOpen}
         onClose={() => setAddFolderOpen(false)}
-        onCreate={async (name, path) => {
-          await create({ name, path });
+        onCreate={async (input) => {
+          await create(input);
         }}
       />
     </div>

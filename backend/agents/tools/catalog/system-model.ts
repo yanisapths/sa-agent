@@ -7,8 +7,16 @@ import {
   searchDecisions,
   simulate,
 } from "../core/system-model";
-import { currentProduct, productRepoRoot } from "../../../internal/product/runtime";
+import {
+  currentProduct,
+  onlyBrowserRepos,
+  productRepoRoot,
+} from "../../../internal/product/runtime";
 import { defineTool, type ToolContext } from "./types";
+
+const BROWSER_FOLDER_ONLY =
+  "The system model needs a repo on the backend's disk, and this project's folder is on the " +
+  "human's computer. Use ls, read_file, grep and glob on the attached folder instead.";
 
 /**
  * The attached folder, else the active product's primary repo. Tools are not
@@ -17,6 +25,13 @@ import { defineTool, type ToolContext } from "./types";
  */
 function rootOf(ctx: ToolContext): string | undefined {
   return productRepoRoot(currentProduct(), ctx.workspaceRoot);
+}
+
+function withRepo(ctx: ToolContext, run: (root: string | undefined) => Promise<string>): Promise<string> {
+  if (onlyBrowserRepos(currentProduct(), ctx.workspaceRoot)) {
+    return Promise.resolve(BROWSER_FOLDER_ONLY);
+  }
+  return run(rootOf(ctx));
 }
 
 const KNOWLEDGE = ["langchain", "mcp-knowledge"] as const;
@@ -35,7 +50,7 @@ export const systemModelTools = [
       "When a local project folder is attached, scans that folder. Deterministic and free — it calls no model.",
     schema: z.object({}),
     surfaces: KNOWLEDGE,
-    invoke: (_args, ctx) => buildModel(rootOf(ctx)),
+    invoke: (_args, ctx) => withRepo(ctx, (root) => buildModel(root)),
   }),
   defineTool({
     name: "query_system_model",
@@ -53,7 +68,7 @@ export const systemModelTools = [
     }),
     surfaces: KNOWLEDGE,
     invoke: ({ query, kind, limit }, ctx) =>
-      queryModel(query, kind, limit, rootOf(ctx)),
+      withRepo(ctx, (root) => queryModel(query, kind, limit, root)),
   }),
   defineTool({
     name: "simulate_impact",
@@ -78,7 +93,7 @@ export const systemModelTools = [
     }),
     surfaces: KNOWLEDGE,
     invoke: ({ target, depth }, ctx) =>
-      simulate(target, depth, rootOf(ctx)),
+      withRepo(ctx, (root) => simulate(target, depth, root)),
   }),
   defineTool({
     name: "record_decision",
@@ -108,7 +123,7 @@ export const systemModelTools = [
         ),
     }),
     surfaces: KNOWLEDGE,
-    invoke: (input, ctx) => recordDecision({ ...input, root: rootOf(ctx) }),
+    invoke: (input, ctx) => withRepo(ctx, (root) => recordDecision({ ...input, root })),
   }),
   defineTool({
     name: "search_decisions",
@@ -124,6 +139,6 @@ export const systemModelTools = [
     }),
     surfaces: KNOWLEDGE,
     invoke: ({ query, limit }, ctx) =>
-      searchDecisions(query, limit, rootOf(ctx)),
+      withRepo(ctx, (root) => searchDecisions(query, limit, root)),
   }),
 ] as const;

@@ -1,3 +1,5 @@
+import type { WorkspaceSource } from "./source";
+
 export type WorkspaceRow = {
   id: string;
   user_id: string;
@@ -12,6 +14,8 @@ export type WorkspaceResponse = {
   id: string;
   name: string;
   path: string;
+  /** `browser` folders live on the human's machine; `path` is then a `browser://` marker. */
+  source: WorkspaceSource;
   mentionToken: string;
   productId: string;
   createdAt: string;
@@ -25,11 +29,9 @@ export type WorkspaceMentionResponse = {
   relativePath: string | null;
 };
 
-export type CreateWorkspaceInput = {
-  name: string;
-  path: string;
-  productId?: string;
-};
+export type CreateWorkspaceInput =
+  | { source?: "disk"; name: string; path: string; productId?: string }
+  | { source: "browser"; name: string; productId?: string };
 
 export type ResolvedMention = {
   token: string;

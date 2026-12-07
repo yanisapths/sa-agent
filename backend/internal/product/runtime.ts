@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isBrowserRoot } from "../workspace/source";
 import { defaultProduct } from "./default";
 import type { ResolvedProduct } from "./types";
 
@@ -24,11 +25,19 @@ export function withProduct<T>(
 /**
  * Root for system-model tools: the attached folder, else the product's
  * primary repo. Undefined means the tools are not granted, so `productRoot()`
- * never falls back to the backend's own checkout from the GUI.
+ * never falls back to the backend's own checkout from the GUI. Browser
+ * folders are skipped: they have no path on this machine.
  */
 export function productRepoRoot(
   product: ResolvedProduct,
   attached?: string,
 ): string | undefined {
-  return attached ?? product.repos[0]?.path;
+  if (attached && !isBrowserRoot(attached)) return attached;
+  return product.repos.find((repo) => !isBrowserRoot(repo.path))?.path;
+}
+
+/** True when the only repo on offer is a browser folder, so disk-only tools must refuse. */
+export function onlyBrowserRepos(product: ResolvedProduct, attached?: string): boolean {
+  if (productRepoRoot(product, attached)) return false;
+  return isBrowserRoot(attached) || product.repos.some((repo) => isBrowserRoot(repo.path));
 }

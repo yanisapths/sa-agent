@@ -47,6 +47,7 @@ import {
   resolveMentions as resolveWorkspaceMentions,
   workspaceMentionTokens,
 } from "../internal/workspace/service";
+import { isBrowserRoot } from "../internal/workspace/source";
 import { requireAuth } from "../middleware/requireAuth";
 import { rateLimit } from "../middleware/rateLimit";
 import {
@@ -388,10 +389,17 @@ async function assertThreadProduct(
 }
 
 function workspaceDirective(name: string, root: string): string {
+  const where = isBrowserRoot(root)
+    ? `[Workspace: ${name}, a folder on the human's computer opened through their browser] `
+    : `[Workspace: ${name} at ${root}] `;
+  const noHostPath = isBrowserRoot(root)
+    ? `Use /path/from/repo/root. `
+    : `Do not pass ${root}/… — use /path/from/repo/root. `;
   return (
-    `[Workspace: ${name} at ${root}] The product repo is mounted as the agent's filesystem. ` +
+    where +
+    `The product repo is mounted as the agent's filesystem. ` +
     `ls, read_file, glob, and grep from / see this folder (e.g. ls /internal/handler/voting or glob with pattern **/*.go). ` +
-    `Do not pass ${root}/… — use /path/from/repo/root. ` +
+    noHostPath +
     `If a name is wrong, ls the parent; spelling and case may differ (e.g. Redme.md). ` +
     `You can write this repo: edit_file or write_file (human approval). ` +
     `Never reply with type:code or a patch claiming you have no filesystem. ` +
@@ -406,12 +414,19 @@ async function attachedWorkspace(
   userId: string,
   workspaceId: string | undefined,
   product: ResolvedProduct,
+  streaming: boolean,
 ): Promise<{ id: string; name: string; path: string } | undefined> {
   if (!workspaceId) return undefined;
   try {
     const ws = await getWorkspace(userId, workspaceId);
     if (ws.productId !== product.id) {
       throw new HttpError(400, "That folder belongs to another product.");
+    }
+    if (isBrowserRoot(ws.path)) {
+      if (!streaming) {
+        throw new HttpError(400, "A folder on your computer needs the streaming chat in the browser tab.");
+      }
+      return { id: ws.id, name: ws.name, path: ws.path };
     }
     return { id: ws.id, name: ws.name, path: liveWorkspaceRoot(ws.path) };
   } catch (err) {
@@ -574,6 +589,7 @@ async function chatHandler(
       req.userId,
       requestedWorkspaceId(body),
       product,
+      streaming,
     );
 
     await assertThreadProduct(req.userId, req.body.threadId, product);

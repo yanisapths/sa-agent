@@ -49,8 +49,13 @@ function cancelled(stderr: string, code: number): boolean {
 
 let inFlight: Promise<string | null> | null = null;
 
+/** Finder can only open on the machine running this process. */
+export function finderPickerAvailable(): boolean {
+  return process.platform === "darwin";
+}
+
 async function pickOnce(): Promise<string | null> {
-  if (process.platform !== "darwin") {
+  if (!finderPickerAvailable()) {
     throw new HttpError(
       501,
       "Finder folder picker is only available when the backend runs on macOS. Paste an absolute path instead.",

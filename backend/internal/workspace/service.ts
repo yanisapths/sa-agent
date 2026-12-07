@@ -10,6 +10,7 @@ import {
 } from "./fs";
 import { assertWorkspaceRoot, WorkspacePathError } from "./paths";
 import { isSaIgnored, saIgnoreError } from "./sa-ignore";
+import { browserRoot, isBrowserRoot, sourceOf } from "./source";
 import type {
   CreateWorkspaceInput,
   MentionResolution,
@@ -30,11 +31,22 @@ const MAX_MENTION_FILE_BYTES = 1024 * 1024;
 const MAX_MENTION_TOTAL_BYTES = 4 * 1024 * 1024;
 const MAX_TREE_CHARS = 8 * 1024;
 
-const createSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  path: z.string().trim().min(1).max(1024),
-  productId: z.string().trim().min(1).max(64).optional(),
-});
+const createSchema = z.union([
+  z.object({
+    source: z.literal("disk").optional(),
+    name: z.string().trim().min(1).max(80),
+    path: z.string().trim().min(1).max(1024),
+    productId: z.string().trim().min(1).max(64).optional(),
+  }),
+  z.object({
+    source: z.literal("browser"),
+    name: z.string().trim().min(1).max(80),
+    productId: z.string().trim().min(1).max(64).optional(),
+  }),
+]);
+
+const BROWSER_MENTION_REASON =
+  "this folder is on your computer, so the backend cannot read it for a mention. Attach it with Work in a folder instead";
 
 const DEFAULT_PRODUCT = "default";
 
@@ -107,6 +119,7 @@ function toResponse(row: WorkspaceRow): WorkspaceResponse {
     id: row.id,
     name: row.name,
     path: row.path,
+    source: sourceOf(row.path),
     mentionToken: toMentionToken(row.name),
     productId: row.product_id ?? DEFAULT_PRODUCT,
     createdAt: row.created_at,
@@ -123,7 +136,10 @@ function wrapPathError(err: unknown): never {
 export function parseCreateWorkspaceInput(body: unknown): CreateWorkspaceInput {
   const parsed = createSchema.safeParse(body ?? {});
   if (!parsed.success) {
-    throw new HttpError(400, "Invalid project payload. Provide a name and an absolute path.");
+    throw new HttpError(
+      400,
+      "Invalid project payload. Provide a name and an absolute path, or source \"browser\".",
+    );
   }
   return parsed.data;
 }
@@ -191,15 +207,20 @@ export async function createWorkspace(
   userId: string,
   input: CreateWorkspaceInput,
 ): Promise<WorkspaceResponse> {
+  const id = newId();
   let resolved: string;
-  try {
-    resolved = assertWorkspaceRoot(input.path);
-  } catch (err) {
-    wrapPathError(err);
+  if (input.source === "browser") {
+    resolved = browserRoot(id);
+  } else {
+    try {
+      resolved = assertWorkspaceRoot(input.path);
+    } catch (err) {
+      wrapPathError(err);
+    }
   }
 
   const row: WorkspaceRow = {
-    id: newId(),
+    id,
     user_id: userId,
     name: input.name,
     path: resolved,
@@ -285,7 +306,7 @@ export async function resolveMentions(
         continue;
       }
       const listing = workspaces
-        .map((ws) => `- ${ws.name} (${ws.path})`)
+        .map((ws) => `- ${ws.name} (${isBrowserRoot(ws.path) ? "on the human's computer" : ws.path})`)
         .join("\n");
       const buffer = Buffer.from(
         `Registered project folders:\n${listing}\n`,
@@ -310,6 +331,10 @@ export async function resolveMentions(
     const ws = byName.get(parsed.name.toLowerCase());
     if (!ws) {
       unresolved.push({ token, reason: "no such project folder" });
+      continue;
+    }
+    if (isBrowserRoot(ws.path)) {
+      unresolved.push({ token, reason: BROWSER_MENTION_REASON });
       continue;
     }
 
@@ -458,7 +483,7 @@ export async function listMentions(
     const shouldSearchFiles =
       Boolean(fileQuery) ||
       (workspaceFilter !== undefined && nameLower === workspaceFilter);
-    if (!shouldSearchFiles) continue;
+    if (!shouldSearchFiles || isBrowserRoot(ws.path)) continue;
 
     let root: string;
     try {

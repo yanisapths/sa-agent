@@ -64,6 +64,7 @@ export type ChatSseEventName =
   | "values"
   | "usage"
   | "feedback"
+  | "workspace_request"
   | "done"
   | "error";
 

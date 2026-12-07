@@ -1,6 +1,6 @@
 import { AGENT_API, authorizedFetch } from "@/lib/api";
 import {
-  type CreateWorkspaceInput,
+  type PickerMode,
   type PickFolderResult,
   type Workspace,
   type WorkspaceApiResponse,
@@ -33,18 +33,22 @@ async function workspaceRequest<T>(
   return json.data;
 }
 
+let pickerMode: Promise<PickerMode> | null = null;
+
 export const workspaceService = {
   list: async (productId: string): Promise<Workspace[]> => {
     const params = new URLSearchParams({ productId });
     return workspaceRequest<Workspace[]>(`/?${params.toString()}`);
   },
 
-  create: async (input: CreateWorkspaceInput): Promise<Workspace> => {
+  create: async (
+    input: { name: string; productId?: string } & ({ path: string } | { source: "browser" }),
+  ): Promise<Workspace> => {
     return workspaceRequest<Workspace>("/", {
       method: "POST",
       body: JSON.stringify({
         name: input.name.trim(),
-        path: input.path.trim(),
+        ...("path" in input ? { path: input.path.trim() } : { source: "browser" }),
         ...(input.productId ? { productId: input.productId } : {}),
       }),
     });
@@ -66,5 +70,25 @@ export const workspaceService = {
   /** Opens Finder on the backend machine. `path` is null if the human cancelled. */
   pickFolder: async (): Promise<PickFolderResult> => {
     return workspaceRequest<PickFolderResult>("/pick", { method: "POST" });
+  },
+
+  /** Cached: the answer only changes when the backend moves. */
+  pickerMode: (): Promise<PickerMode> => {
+    pickerMode ??= workspaceRequest<PickerMode>("/picker").catch((err: unknown) => {
+      pickerMode = null;
+      throw err;
+    });
+    return pickerMode;
+  },
+
+  /** The tab's answer to one folder request from its chat stream. */
+  replyToFolderRequest: async (
+    bridgeId: string,
+    reply: { id: string; ok: true; result: unknown } | { id: string; ok: false; error: string },
+  ): Promise<void> => {
+    await workspaceRequest<null>(`/bridge/${encodeURIComponent(bridgeId)}`, {
+      method: "POST",
+      body: JSON.stringify(reply),
+    });
   },
 };

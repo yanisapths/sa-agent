@@ -1,5 +1,6 @@
 import type { Response } from "express";
 import type { ChatArtifact } from "../../contract/chat-response";
+import type { FolderBridgeEvent } from "../workspace/bridge";
 
 const SSE_HEARTBEAT_MS = 20_000;
 
@@ -51,6 +52,7 @@ export type ChatSseEvent =
     }
   | { event: "usage"; data: Record<string, unknown> }
   | { event: "feedback"; data: { user_score: string; runId: string } }
+  | { event: "workspace_request"; data: FolderBridgeEvent }
   | { event: "done"; data: { status: "complete" | "waiting" } }
   | { event: "error"; data: { error: string } };
 

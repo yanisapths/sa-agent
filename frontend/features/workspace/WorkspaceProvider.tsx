@@ -12,8 +12,25 @@ import {
 
 import { useProduct } from "@/features/product/ProductProvider";
 
+import { forgetFolderHandle, saveFolderHandle, type FolderHandle } from "./browser-folder";
 import { workspaceService } from "./service";
 import { type CreateWorkspaceInput, type Workspace } from "./types";
+
+/** The row only marks the folder; the handle that reaches it stays in this browser. */
+export async function createBrowserWorkspace(
+  name: string,
+  handle: FolderHandle,
+  productId?: string,
+): Promise<Workspace> {
+  const created = await workspaceService.create({ name, source: "browser", productId });
+  try {
+    await saveFolderHandle(created.id, handle);
+  } catch (err) {
+    await workspaceService.delete(created.id).catch(() => undefined);
+    throw err;
+  }
+  return created;
+}
 
 interface WorkspaceContextValue {
   workspaces: Workspace[];
@@ -94,7 +111,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const create = useCallback(
     async (input: CreateWorkspaceInput) => {
-      const created = await workspaceService.create({ ...input, productId: input.productId ?? activeId });
+      const productId = input.productId ?? activeId;
+      const created =
+        "handle" in input
+          ? await createBrowserWorkspace(input.name, input.handle, productId)
+          : await workspaceService.create({ name: input.name, path: input.path, productId });
       setWorkspaces((prev) => [...prev, created]);
       setAttachedId(created.id);
       setStatus("ready");
@@ -108,6 +129,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const remove = useCallback(
     async (id: string) => {
       await workspaceService.delete(id);
+      void forgetFolderHandle(id).catch(() => undefined);
       setWorkspaces((prev) => prev.filter((item) => item.id !== id));
       setAttachedId((current) => (current === id ? null : current));
       void refreshProducts();

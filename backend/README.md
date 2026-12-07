@@ -519,13 +519,25 @@ HITL cues for the Workflow board. Bytes live at
 
 ### Project folders (`Authorization: Bearer <token>`)
 
-Registered absolute paths on the machine running this process. The Chat GUI
-and backend must share a disk. Optional `WORKSPACE_ALLOWED_ROOTS` limits which
-prefixes can be registered.
+Two kinds of folder, shown as `source` on each row:
+
+- `disk`: an absolute path on the machine running this process. The Chat GUI
+  and backend must share a disk. Optional `WORKSPACE_ALLOWED_ROOTS` limits
+  which prefixes can be registered.
+- `browser`: a folder the human picked with the browser's own picker (Chrome
+  or Edge). It stays on their computer. During a streaming `/chat` turn the
+  backend sends `workspace_request` SSE events (`list`, `read`, `write`,
+  `grep`), and the tab answers each one with `POST /v1/workspaces/bridge/:bridgeId`.
+  Path rules, `.sa-ignore`, the `.git` write block and size limits are
+  enforced on the backend. The stored `path` is a `browser://<id>` marker.
+  System-model tools need a disk repo, and `@Projects/name/file` mentions
+  can't read a browser folder.
 
 - `GET /v1/workspaces`
+- `GET /v1/workspaces/picker` — `{ "finder": true }` when this process runs on macOS and can open Finder; otherwise the GUI uses the browser picker
 - `POST /v1/workspaces/pick` — opens the macOS Finder folder panel; `{ "path": "/Users/…/repo" }` or `{ "path": null }` if cancelled
-- `POST /v1/workspaces` — `{ "name": "admin-service", "path": "/Users/you/src/admin-service" }`
+- `POST /v1/workspaces` — `{ "name": "admin-service", "path": "/Users/you/src/admin-service" }`, or `{ "name": "admin-service", "source": "browser" }`
+- `POST /v1/workspaces/bridge/:bridgeId` — `{ "id": "3", "ok": true, "result": … }` or `{ "id": "3", "ok": false, "error": "…" }`; not rate limited, only accepted for a live bridge the caller owns
 - `DELETE /v1/workspaces/:workspaceId`
 - `GET /v1/workspaces/mentions?q=&limit=20`
 

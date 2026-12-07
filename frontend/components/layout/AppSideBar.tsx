@@ -395,8 +395,8 @@ export function AppSidebar({ isExpanded, onToggle }: AppSidebarProps) {
       <AddFolderDialog
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        onCreate={async (name, path) => {
-          await create({ name, path });
+        onCreate={async (input) => {
+          await create(input);
           if (pathname !== "/") router.push("/");
         }}
       />

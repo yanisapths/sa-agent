@@ -85,4 +85,12 @@ export const productService = {
       body: JSON.stringify({ path }),
     });
   },
+
+  /** The same prefill for a folder picked in the browser, which read the file itself. */
+  importText: async (profile: string): Promise<ProfileImport> => {
+    return productRequest<ProfileImport>("/import", {
+      method: "POST",
+      body: JSON.stringify({ profile }),
+    });
+  },
 };

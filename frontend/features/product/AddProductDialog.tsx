@@ -1,7 +1,7 @@
 "use client";
 
 import { Folder } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -13,13 +13,23 @@ import {
   useConnectionsForm,
 } from "@/features/connections/form";
 import { saveConnections } from "@/features/connections/store";
+import {
+  BROWSER_FOLDER_UNSUPPORTED,
+  pickBrowserFolder,
+  readFolderText,
+  supportsBrowserFolders,
+  type FolderHandle,
+} from "@/features/workspace/browser-folder";
 import { workspaceService } from "@/features/workspace/service";
+import { createBrowserWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { cn } from "@/lib/utils";
 
 import { applyImport, folderName, toProductInput, useProductForm } from "./form";
 import { useProduct } from "./ProductProvider";
 import { productService } from "./service";
-import { type ConnectionTest, type TestRow } from "./types";
+import { type ConnectionTest, type ProfileImport, type TestRow } from "./types";
+
+const PROFILE_FILE = ".sa/product.json";
 
 const STEPS = ["Product", "Connections", "Check"] as const;
 
@@ -54,9 +64,54 @@ function AddProductFlow({ onClose }: { onClose: () => void }) {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ConnectionTest | null>(null);
   const [saving, setSaving] = useState(false);
+  /** A folder picked in the browser: attached to the product after it is created. */
+  const [folder, setFolder] = useState<FolderHandle | null>(null);
+
+  // Known before the click: the browser picker refuses to open after a slow await.
+  useEffect(() => {
+    void workspaceService.pickerMode().catch(() => undefined);
+  }, []);
 
   const draft = () => toProductInput(productForm.getValues(), connectionsForm.getValues());
   const browserConnections = () => toConnections(connectionsForm.getValues(), []);
+
+  const applyProfile = (imported: ProfileImport, fallbackName: string) => {
+    if (imported.found && imported.profile) {
+      const profile = imported.profile;
+      if (!productForm.getValues("name")) productForm.setValue("name", profile.name);
+      productForm.setValue("index", {
+        apiSpecCollection: profile.index.apiSpecCollection ?? "",
+        ddlCollection: profile.index.ddlCollection ?? "",
+      });
+      connectionsForm.reset(applyImport(profile, connectionsForm.getValues()));
+      setNotice(`Filled in from ${PROFILE_FILE} in that folder.`);
+    } else if (!productForm.getValues("name")) {
+      productForm.setValue("name", fallbackName);
+    }
+  };
+
+  const pickInFinder = async () => {
+    const { path } = await workspaceService.pickFolder();
+    if (!path) return;
+    setFolder(null);
+    productForm.setValue("repoPath", path);
+    productForm.setValue("repoName", folderName(path));
+    applyProfile(await productService.import(path), folderName(path));
+  };
+
+  const pickInBrowser = async () => {
+    if (!supportsBrowserFolders()) throw new Error(BROWSER_FOLDER_UNSUPPORTED);
+    const picked = await pickBrowserFolder();
+    if (!picked) return;
+    setFolder(picked);
+    productForm.setValue("repoPath", "");
+    productForm.setValue("repoName", picked.name);
+    const text = await readFolderText(picked, PROFILE_FILE);
+    applyProfile(
+      text === undefined ? { path: "", found: false } : await productService.importText(text),
+      picked.name,
+    );
+  };
 
   const handlePick = async () => {
     if (picking) return;
@@ -64,25 +119,11 @@ function AddProductFlow({ onClose }: { onClose: () => void }) {
     setNotice(null);
     setError(null);
     try {
-      const { path } = await workspaceService.pickFolder();
-      if (!path) return;
-      productForm.setValue("repoPath", path);
-      productForm.setValue("repoName", folderName(path));
-      const imported = await productService.import(path);
-      if (imported.found && imported.profile) {
-        const profile = imported.profile;
-        if (!productForm.getValues("name")) productForm.setValue("name", profile.name);
-        productForm.setValue("index", {
-          apiSpecCollection: profile.index.apiSpecCollection ?? "",
-          ddlCollection: profile.index.ddlCollection ?? "",
-        });
-        connectionsForm.reset(applyImport(profile, connectionsForm.getValues()));
-        setNotice("Filled in from .sa/product.json in that folder.");
-      } else if (!productForm.getValues("name")) {
-        productForm.setValue("name", folderName(path));
-      }
+      const { finder } = await workspaceService.pickerMode();
+      if (finder) await pickInFinder();
+      else await pickInBrowser();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not open Finder");
+      setError(err instanceof Error ? err.message : "Could not open the folder picker");
     } finally {
       setPicking(false);
     }
@@ -132,6 +173,9 @@ function AddProductFlow({ onClose }: { onClose: () => void }) {
     try {
       const values = connectionsForm.getValues();
       const created = await create(draft());
+      if (folder) {
+        await createBrowserWorkspace(productForm.getValues("repoName") || folder.name, folder, created.id);
+      }
       await saveConnections(created.id, browserConnections(), values.mode, values.passphrase || undefined);
       switchTo(created.id);
       onClose();
@@ -190,6 +234,10 @@ function AddProductFlow({ onClose }: { onClose: () => void }) {
           </Button>
           {productForm.watch("repoPath") ? (
             <p className="mt-2 truncate font-mono text-[11px] text-muted">{productForm.watch("repoPath")}</p>
+          ) : folder ? (
+            <p className="mt-2 truncate text-[11px] text-muted">
+              <span className="font-mono">{folder.name}</span>, on this computer. Keep this tab open while the agent works in it.
+            </p>
           ) : null}
           <details className="mt-4">
             <summary className="cursor-pointer text-xs text-muted">Index collections (optional)</summary>

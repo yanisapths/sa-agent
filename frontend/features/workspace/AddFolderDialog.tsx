@@ -4,13 +4,23 @@ import { Button } from "@/components/ui/Button";
 import { Folder } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import {
+  BROWSER_FOLDER_UNSUPPORTED,
+  pickBrowserFolder,
+  supportsBrowserFolders,
+  type FolderHandle,
+} from "./browser-folder";
 import { workspaceService } from "./service";
+import { type CreateWorkspaceInput } from "./types";
 
 interface AddFolderDialogProps {
   open: boolean;
   onClose: () => void;
-  onCreate: (name: string, path: string) => Promise<void>;
+  onCreate: (input: CreateWorkspaceInput) => Promise<void>;
 }
+
+/** `finder`: the backend opens Finder on its own Mac. `browser`: this tab opens the picker. */
+type PickerKind = "finder" | "browser";
 
 function folderNameFromPath(absPath: string): string {
   const trimmed = absPath.replace(/\/+$/, "");
@@ -25,6 +35,8 @@ export function AddFolderDialog({
 }: AddFolderDialogProps) {
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
+  const [handle, setHandle] = useState<FolderHandle | null>(null);
+  const [kind, setKind] = useState<PickerKind | null>(null);
   const [saving, setSaving] = useState(false);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +47,7 @@ export function AddFolderDialog({
   const reset = () => {
     setName("");
     setPath("");
+    setHandle(null);
     setError(null);
     setSaving(false);
     setPicking(false);
@@ -42,21 +55,32 @@ export function AddFolderDialog({
     savingRef.current = false;
   };
 
-  const handlePick = async () => {
-    if (pickingRef.current || savingRef.current) return;
+  const pickInFinder = async () => {
+    const result = await workspaceService.pickFolder();
+    const picked = result.path;
+    if (!picked) return;
+    setPath(picked);
+    setName((current) => current.trim() || folderNameFromPath(picked));
+  };
+
+  const pickInBrowser = async () => {
+    if (!supportsBrowserFolders()) throw new Error(BROWSER_FOLDER_UNSUPPORTED);
+    const picked = await pickBrowserFolder();
+    if (!picked) return;
+    setHandle(picked);
+    setName((current) => current.trim() || picked.name);
+  };
+
+  const handlePick = async (as: PickerKind | null = kind) => {
+    if (pickingRef.current || savingRef.current || !as) return;
     pickingRef.current = true;
     setPicking(true);
     setError(null);
     try {
-      const result = await workspaceService.pickFolder();
-      const picked = result.path;
-      if (!picked) return;
-      setPath(picked);
-      setName((current) => current.trim() || folderNameFromPath(picked));
+      if (as === "finder") await pickInFinder();
+      else await pickInBrowser();
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Could not open Finder",
-      );
+      setError(err instanceof Error ? err.message : "Could not open the folder picker");
     } finally {
       pickingRef.current = false;
       setPicking(false);
@@ -70,7 +94,23 @@ export function AddFolderDialog({
     }
     if (openedForPick.current) return;
     openedForPick.current = true;
-    void handlePick();
+    let cancelled = false;
+    workspaceService
+      .pickerMode()
+      .then(({ finder }) => {
+        if (cancelled) return;
+        const next: PickerKind = finder ? "finder" : "browser";
+        setKind(next);
+        // The browser picker needs the click itself, so only Finder opens on its own.
+        if (next === "finder") void handlePick(next);
+        else if (!supportsBrowserFolders()) setError(BROWSER_FOLDER_UNSUPPORTED);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not reach the backend");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   const handleClose = () => {
@@ -79,15 +119,19 @@ export function AddFolderDialog({
     onClose();
   };
 
+  const ready = Boolean(name.trim()) && (kind === "browser" ? Boolean(handle) : Boolean(path.trim()));
+
   const handleSubmit = async () => {
-    if (!name.trim() || !path.trim() || savingRef.current || pickingRef.current) {
-      return;
-    }
+    if (!ready || savingRef.current || pickingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
-      await onCreate(name.trim(), path.trim());
+      await onCreate(
+        kind === "browser" && handle
+          ? { name: name.trim(), handle }
+          : { name: name.trim(), path: path.trim() },
+      );
       reset();
       onClose();
     } catch (err: unknown) {
@@ -98,6 +142,8 @@ export function AddFolderDialog({
   };
 
   if (!open || typeof document === "undefined") return null;
+
+  const browser = kind === "browser";
 
   return createPortal(
     <div
@@ -116,13 +162,15 @@ export function AddFolderDialog({
           Add project folder
         </h2>
         <p className="mt-1 text-xs text-muted">
-          Choose a folder in Finder. The backend must be running on this Mac.
+          {browser
+            ? "Choose a folder on this computer. The agent reads and edits it through this tab, so keep the tab open while it works."
+            : "Choose a folder in Finder. The backend must be running on this Mac."}
         </p>
         <Button
           type="button"
           variant="outline"
           className="mt-4 w-full"
-          disabled={picking || saving}
+          disabled={picking || saving || !kind}
           onClick={() => void handlePick()}
         >
           <Folder className="h-4 w-4" />
@@ -136,14 +184,22 @@ export function AddFolderDialog({
           disabled={picking}
           className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-light"
         />
-        <label className="mt-3 block text-xs font-medium">Path</label>
-        <input
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          placeholder="/Users/you/src/admin-service"
-          disabled={picking}
-          className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-light"
-        />
+        {browser ? (
+          handle ? (
+            <p className="mt-3 truncate font-mono text-[11px] text-muted">{handle.name}</p>
+          ) : null
+        ) : (
+          <>
+            <label className="mt-3 block text-xs font-medium">Path</label>
+            <input
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              placeholder="/Users/you/src/admin-service"
+              disabled={picking}
+              className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-light"
+            />
+          </>
+        )}
         {error && (
           <p className="mt-3 text-xs text-rose-600" role="alert">
             {error}
@@ -162,7 +218,7 @@ export function AddFolderDialog({
           <Button
             type="button"
             size="sm"
-            disabled={!name.trim() || !path.trim() || saving || picking}
+            disabled={!ready || saving || picking}
             onClick={() => void handleSubmit()}
           >
             {saving ? "Adding…" : "Add folder"}

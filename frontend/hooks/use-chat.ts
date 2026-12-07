@@ -8,6 +8,13 @@ import { canSendConnections, encodeConnectionsHeader } from "@/features/connecti
 import { canSendGateway, encodeGatewayHeader, loadGateway } from "@/features/gateway/credential-store";
 import { markFirstMessage } from "@/features/onboarding/progress";
 import { useProduct } from "@/features/product/ProductProvider";
+import {
+  answerFolderRequest,
+  ensureFolderAccess,
+  loadFolderHandle,
+  type FolderHandle,
+  type FolderRequest,
+} from "@/features/workspace/browser-folder";
 import { type ChatUsage } from "@/features/gateway/types";
 import { type ChatArtifact as StoredArtifact } from "@/features/artifacts/types";
 import { AGENT_API, authHeaders, authorizedFetch, userFacingApiError } from "@/lib/api";
@@ -404,6 +411,23 @@ function patchAssistant(
   });
 }
 
+/** Shown as-is: these are about the folder, not about reaching the agent. */
+class FolderAccessError extends Error {}
+
+/** Must start inside the click that sends or approves, or the browser refuses the prompt. */
+async function openBrowserFolder(workspaceId: string): Promise<FolderHandle> {
+  const handle = await loadFolderHandle(workspaceId);
+  if (!handle) {
+    throw new FolderAccessError(
+      "This folder was added in another browser. Remove it and add it again here.",
+    );
+  }
+  if (!(await ensureFolderAccess(handle))) {
+    throw new FolderAccessError("Allow access to the folder so the agent can work in it.");
+  }
+  return handle;
+}
+
 /** Stamp thought end time outside render (event handlers / SSE). */
 function thoughtClosed(current: UIMessage): Partial<UIMessage> {
   if (!current.startedAt || current.endedAt != null) return {};
@@ -428,12 +452,15 @@ export const useChat = () => {
   const phaseRef = useRef<string | undefined>(undefined);
   const onSettledRef = useRef<(() => void) | undefined>(undefined);
   const titleRef = useRef<string | undefined>(undefined);
+  /** The browser folder the current turn works in; answers its `workspace_request`s. */
+  const folderRef = useRef<FolderHandle | null>(null);
 
   const reset = useCallback(
     (nextThreadId: string | null, nextMessages: UIMessage[] = []) => {
       turnRef.current += 1;
       abortRef.current?.abort();
       abortRef.current = null;
+      folderRef.current = null;
       assistantIdRef.current = null;
       threadRef.current = nextThreadId;
       phaseRef.current = undefined;
@@ -675,6 +702,10 @@ export const useChat = () => {
           }
           return;
         }
+        if (event === "workspace_request") {
+          void answerFolderRequest(folderRef.current, data as FolderRequest);
+          return;
+        }
         if (event === "feedback") {
           const feedback = asFeedbackEvent(data);
           if (feedback) {
@@ -736,6 +767,7 @@ export const useChat = () => {
     phase,
     style,
     workspaceId,
+    browserFolder = false,
     onSettled,
   }: {
     text: string;
@@ -745,8 +777,11 @@ export const useChat = () => {
     phase?: string;
     style?: string;
     workspaceId?: string;
+    /** The attached folder lives on this computer and is served from this tab. */
+    browserFolder?: boolean;
     onSettled?: () => void;
   }) => {
+    const folder = browserFolder && workspaceId ? openBrowserFolder(workspaceId) : null;
     const parts: UIPart[] = [];
     if (text) parts.push({ type: "text", text });
     attachments.forEach((att) => {
@@ -794,6 +829,7 @@ export const useChat = () => {
     abortRef.current = abort;
 
     try {
+      folderRef.current = folder ? await folder : null;
       const formData = new FormData();
       formData.append("message", text);
       attachments.forEach((att) => formData.append("files", att.file));
@@ -831,7 +867,10 @@ export const useChat = () => {
           parts: [
             {
               type: "text",
-              text: userFacingApiError(err, "Could not reach the agent"),
+              text:
+                err instanceof FolderAccessError
+                  ? err.message
+                  : userFacingApiError(err, "Could not reach the agent"),
             },
           ],
           ...thoughtClosed(current),
@@ -850,6 +889,11 @@ export const useChat = () => {
     const currentThread = threadRef.current ?? threadId;
     if (!assistantId || !currentThread) return;
     const pending = messages.find((item) => item.id === assistantId)?.interrupt;
+    const folder = folderRef.current;
+    if (folder && !(await ensureFolderAccess(folder).catch(() => false))) {
+      setConnectionNotice("Allow access to the folder, then approve again.");
+      return;
+    }
 
     turnRef.current += 1;
     const turn = turnRef.current;
