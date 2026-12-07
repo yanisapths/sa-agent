@@ -10,6 +10,7 @@ import {
   type GatewayCredential,
 } from "../internal/gateway/credential";
 import { currentLlmSession } from "../internal/gateway/session";
+import { isLocalDeployment } from "../internal/product/connections";
 
 /**
  * Model ids carry their own routing.
@@ -24,15 +25,20 @@ export function resolveModel(id: string): string | BaseChatModel {
   if (id.startsWith("anthropic:")) return anthropicModel(id);
   if (!isGatewayModel(id)) return id;
 
-  const userKey = currentGateway();
-  if (!config.bifrost.enabled && !userKey) {
-    throw new Error(
-      `Model "${id}" is a gateway id but BIFROST_BASE_URL is not set. ` +
-        `Set it, or use a direct provider id like "anthropic:claude-haiku-4-5".`,
-    );
-  }
-  if (!config.bifrost.apiKey && !userKey) {
-    throw new Error("BIFROST_BASE_URL is set but BIFROST_API_KEY is missing.");
+  /**
+   * Hosted users bring their own gateway URL and key on each request, and
+   * `authorize` refuses a turn without one. Only a local run needs the env pair.
+   */
+  if (!currentGateway() && isLocalDeployment()) {
+    if (!config.bifrost.enabled) {
+      throw new Error(
+        `Model "${id}" is a gateway id but BIFROST_BASE_URL is not set. ` +
+          `Set it, or use a direct provider id like "anthropic:claude-haiku-4-5".`,
+      );
+    }
+    if (!config.bifrost.apiKey) {
+      throw new Error("BIFROST_BASE_URL is set but BIFROST_API_KEY is missing.");
+    }
   }
 
   const cached = models.get(id);
