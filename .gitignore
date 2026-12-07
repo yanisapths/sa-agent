@@ -238,3 +238,4 @@ graphify-out/
 # Cursor
 .cursor/
 .sa
+DEPLOY.md
