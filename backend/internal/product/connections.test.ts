@@ -134,11 +134,13 @@ describe("outbound rules", () => {
     await expect(assertConnectionsAllowed([CF], lookupTo("1.2.3.4"))).rejects.toThrow(/hosted backend/);
   });
 
-  test("allowlist entries match exactly or by *.domain", () => {
+  test("allowlist entries match exactly, by *.domain, or * for any host", () => {
     expect(hostAllowed("db.acme.com", ["db.acme.com"])).toBe(true);
     expect(hostAllowed("eu.db.acme.com", ["*.acme.com"])).toBe(true);
     expect(hostAllowed("acme.com", ["*.acme.com"])).toBe(false);
     expect(hostAllowed("evilacme.com", ["*.acme.com"])).toBe(false);
+    expect(hostAllowed("club.atlassian.net", ["*"])).toBe(true);
+    expect(hostAllowed("db.internal", ["*"])).toBe(true);
   });
 });
 

@@ -244,11 +244,16 @@ function allowedSchemes(kind: ConnectionKind, hostname: string): string[] {
   return dev ? ["https:", "http:"] : ["https:"];
 }
 
-/** Exact names, or `*.example.com` for any subdomain (not the apex itself). */
+/**
+ * Exact names, `*` for any host, or `*.example.com` for any subdomain of that
+ * name (not the apex itself). Link-local and metadata addresses stay blocked
+ * after this check.
+ */
 export function hostAllowed(hostname: string, allowed: readonly string[]): boolean {
-  return allowed.some((entry) =>
-    entry.startsWith("*.") ? hostname.endsWith(entry.slice(1)) : entry === hostname,
-  );
+  return allowed.some((entry) => {
+    if (entry === "*") return true;
+    return entry.startsWith("*.") ? hostname.endsWith(entry.slice(1)) : entry === hostname;
+  });
 }
 
 /**
