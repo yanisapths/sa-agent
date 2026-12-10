@@ -392,7 +392,6 @@ export async function recordUserTurn(opts: {
 export async function recordAssistantTurn(opts: {
   userId: string | undefined;
   threadId: string;
-  type: string;
   data: unknown;
   artifacts?: unknown;
   feedback?: ChatFeedback;
@@ -403,7 +402,7 @@ export async function recordAssistantTurn(opts: {
     await appendMessage(opts.userId, opts.threadId, {
       role: "assistant",
       content: {
-        parts: assistantParts(opts.type, opts.data),
+        parts: assistantParts(opts.data),
         ...(opts.artifacts !== undefined ? { artifacts: opts.artifacts } : {}),
         ...(opts.feedback ? { feedback: opts.feedback } : {}),
       },
@@ -462,75 +461,18 @@ export async function patchMessageFeedback(
   throwIfMissingTable(error);
 }
 
-function assistantParts(type: string, data: unknown): ChatMessageContent["parts"] {
+function assistantParts(data: unknown): ChatMessageContent["parts"] {
   const rec =
     data && typeof data === "object" && !Array.isArray(data)
       ? (data as Record<string, unknown>)
       : {};
-  if (type === "sql") {
-    const sql = typeof rec.sql === "string" ? rec.sql : "";
-    return [
-      {
-        type: "sql",
-        text: sql,
-        query: sql,
-        reasoning: typeof rec.reasoning === "string" ? rec.reasoning : "",
-      },
-    ];
-  }
-  if (type === "code") {
-    const code = typeof rec.code === "string" ? rec.code : "";
-    return [
-      {
-        type: "code",
-        text: code,
-        language: typeof rec.language === "string" ? rec.language : "text",
-        filename: typeof rec.filename === "string" ? rec.filename : "",
-        title: typeof rec.title === "string" ? rec.title : "",
-        description: typeof rec.description === "string" ? rec.description : "",
-        code,
-      },
-    ];
-  }
-  if (type === "api_spec") {
-    return [
-      {
-        type: "api_spec",
-        text: "",
-        title: typeof rec.title === "string" ? rec.title : "",
-        method:
-          typeof rec.method === "string" ? rec.method.toUpperCase() : "GET",
-        endpoint: typeof rec.endpoint === "string" ? rec.endpoint : "",
-        description:
-          typeof rec.description === "string" ? rec.description : "",
-        auth: typeof rec.auth === "string" ? rec.auth : "",
-        parameters: Array.isArray(rec.parameters) ? rec.parameters : [],
-        responses:
-          rec.responses && typeof rec.responses === "object"
-            ? rec.responses
-            : {},
-        componentSchemas:
-          rec.componentSchemas && typeof rec.componentSchemas === "object"
-            ? rec.componentSchemas
-            : {},
-        notes: Array.isArray(rec.notes) ? rec.notes : [],
-      },
-    ];
-  }
-  if (type === "diagram") {
-    return [
-      {
-        type: "diagram",
-        text: "",
-        diagramType:
-          typeof rec.diagramType === "string"
-            ? rec.diagramType
-            : "sequenceDiagram",
-        title: typeof rec.title === "string" ? rec.title : "",
-        content: typeof rec.content === "string" ? rec.content : "",
-      },
-    ];
-  }
-  const text = typeof rec.text === "string" ? rec.text : "";
+  const text =
+    typeof rec.content === "string"
+      ? rec.content
+      : typeof rec.text === "string"
+        ? rec.text
+        : typeof data === "string"
+          ? data
+          : "";
   return [{ type: "text", text }];
 }

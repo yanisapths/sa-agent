@@ -18,7 +18,8 @@ function originOf(url: string): string | null {
  * serve an equivalent policy itself.
  */
 function connectSources(apiUrl: string, isDev: boolean): string {
-  const origins = new Set<string>(["'self'"]);
+  // blob: lets Howler fetch object-URL notification sounds after createObjectURL.
+  const origins = new Set<string>(["'self'", "blob:"]);
   const origin = originOf(apiUrl);
   if (origin) {
     origins.add(origin);
@@ -47,6 +48,7 @@ export function contentSecurityPolicy(nonce: string, isDev: boolean): string {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob: data:",
+    "media-src 'self' blob:",
     "font-src 'self'",
     `connect-src ${connect}`,
     "object-src 'none'",

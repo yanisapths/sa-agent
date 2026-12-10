@@ -18,6 +18,10 @@ import {
   type InterruptPayload,
   type ThoughtStep,
 } from "@/lib/chat-stream";
+import {
+  interruptView,
+  REJECT_INTERRUPT_MESSAGE,
+} from "@/lib/interrupt-copy";
 import { isModelTrace, TokenIcon } from "@/components/trace-icon";
 
 type VerbSet = { live: string; done: string; allow: string };
@@ -226,6 +230,15 @@ function StepGlyph({ name, ns }: { name: string; ns: string[] }) {
   return <Wrench className={className} />;
 }
 
+/** Whole seconds under a minute; minutes (+ remaining seconds) above. */
+function formatThoughtDuration(ms: number): string {
+  const totalSeconds = Math.max(1, Math.round(ms / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+}
+
 export function ThoughtPanel({
   steps,
   open,
@@ -247,14 +260,18 @@ export function ThoughtPanel({
   }
   const doneLabel =
     !open && startedAt != null && endedAt != null
-      ? `Thought for ${Math.max(1, Math.round((endedAt - startedAt) / 1000))}s`
+      ? `Thought for ${formatThoughtDuration(endedAt - startedAt)}`
       : null;
 
   const visible = steps.filter(
-    (step) => !isModelTrace(step.name, step.ns) || Boolean(step.evidence),
+    (step) =>
+      !isModelTrace(step.name, step.ns) ||
+      Boolean(step.evidence) ||
+      step.status === "running" ||
+      step.status === "queued",
   );
 
-  if (steps.length === 0) return null;
+  if (steps.length === 0 && !open) return null;
   if (visible.length === 0 && !open) return null;
 
   const active = [...steps]
@@ -266,7 +283,9 @@ export function ThoughtPanel({
         step.status === "queued",
     );
   const live = active
-    ? titled(verbsFor(active.name, active.args).live, argPhrase(active.args))
+    ? isModelTrace(active.name, active.ns)
+      ? "Thinking"
+      : titled(verbsFor(active.name, active.args).live, argPhrase(active.args))
     : "Thinking";
   const header = waiting
     ? "Waiting for your OK"
@@ -290,33 +309,69 @@ export function ThoughtPanel({
         <Sparkles className="h-3.5 w-3.5" />
         <span className="truncate font-medium">{header}</span>
       </button>
-      {expanded && visible.length > 0 && (
+      {expanded && (
         <ol className="ml-2 mt-2 space-y-2.5 border-l border-border pl-4">
-          {visible.map((step) => (
-            <ThoughtStepRow key={step.id} step={step} />
-          ))}
+          {visible.length === 0 && open ? (
+            <li className="text-sm text-muted">
+              <p className="leading-relaxed">
+                Thinking
+                <span className="ml-0.5 inline-block h-3 w-0.5 animate-pulse rounded bg-muted align-middle" />
+              </p>
+            </li>
+          ) : (
+            visible.map((step) => (
+              <ThoughtStepRow key={step.id} step={step} live={open} />
+            ))
+          )}
         </ol>
       )}
     </div>
   );
 }
 
-function ThoughtStepRow({ step }: { step: ThoughtStep }) {
+function ThoughtStepRow({
+  step,
+  live,
+}: {
+  step: ThoughtStep;
+  live: boolean;
+}) {
   const model = isModelTrace(step.name, step.ns);
+  const running =
+    step.status === "running" ||
+    step.status === "waiting" ||
+    step.status === "queued";
   const chips = step.evidence ? evidenceChips(step.evidence) : [];
   const prose = step.evidence ? evidenceProse(step.evidence, chips) : "";
-  const label = model
-    ? clip(prose || "Reasoning", 280)
+  const toolLabel = running
+    ? titled(verbsFor(step.name, step.args).live, argPhrase(step.args))
     : titled(verbsFor(step.name, step.args).done, argPhrase(step.args));
 
   return (
     <li className="text-sm text-muted">
       {model ? (
-        <p className="leading-relaxed">{label}</p>
+        <div className="space-y-1">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+            {running && live ? "Thinking" : "Reasoned"}
+          </p>
+          {prose ? (
+            <ReasoningNote text={prose} live={running && live} />
+          ) : (
+            <p className="leading-relaxed">
+              Thinking
+              {running && live ? (
+                <span className="ml-0.5 inline-block h-3 w-0.5 animate-pulse rounded bg-muted align-middle" />
+              ) : null}
+            </p>
+          )}
+        </div>
       ) : (
         <div className="flex items-center gap-2 text-foreground">
           <StepGlyph name={step.name} ns={step.ns} />
-          <span className="min-w-0 leading-relaxed">{label}</span>
+          <span className="min-w-0 leading-relaxed">
+            {toolLabel}
+            {running && live ? "…" : ""}
+          </span>
         </div>
       )}
       {chips.length > 0 && (
@@ -336,6 +391,36 @@ function ThoughtStepRow({ step }: { step: ThoughtStep }) {
       )}
       {!model && prose ? <EvidenceNote text={prose} /> : null}
     </li>
+  );
+}
+
+function ReasoningNote({ text, live }: { text: string; live: boolean }) {
+  const [open, setOpen] = useState(live);
+  const [prevLive, setPrevLive] = useState(live);
+  if (live !== prevLive) {
+    setPrevLive(live);
+    if (live) setOpen(true);
+  }
+  const short = clip(text, 480);
+  const canExpand = short !== text;
+  return (
+    <div>
+      <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-muted">
+        {open || !canExpand ? text : short}
+        {live ? (
+          <span className="ml-0.5 inline-block h-3 w-0.5 animate-pulse rounded bg-muted align-middle" />
+        ) : null}
+      </p>
+      {canExpand && !live && (
+        <button
+          type="button"
+          className="mt-0.5 text-[11px] text-muted hover:text-foreground"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -391,8 +476,7 @@ export function PlanPanel({
       onDecide(
         actions.map(() => ({
           type: "reject",
-          message:
-            "User rejected this action. Do not retry the same tool call.",
+          message: REJECT_INTERRUPT_MESSAGE,
         })),
       );
       return;
@@ -423,9 +507,15 @@ export function PlanPanel({
   return (
     <section
       aria-label="Plan approval"
-      className="w-full rounded-2xl border border-border bg-surface p-3 text-left"
+      className="flex max-h-[70vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-black/5 dark:bg-surface text-left"
     >
-      <div className="space-y-3">
+      <header className="shrink-0 border-b border-border/70 px-4 py-3">
+        <p className="text-sm font-medium text-foreground">
+          {waiting ? "Needs your approval" : "Approval request"}
+        </p>
+      
+      </header>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
         {actions.map((action, index) => (
           <ActionCard
             key={`${action.name}:${index}`}
@@ -439,25 +529,23 @@ export function PlanPanel({
         ))}
       </div>
       {waiting && onDecide && (
-        <div className="mt-3 flex gap-2">
-          <Button size="sm" onClick={() => decide("approve")}>
-            Allow
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => decide("reject")}>
-            Reject
-          </Button>
+        <div className="shrink-0 border-t border-border/70 px-4 py-3">
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => decide("approve")}>
+              Approve
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => decide("reject")}
+            >
+              Reject
+            </Button>
+          </div>
         </div>
       )}
     </section>
   );
-}
-
-function actionTitle(action: ActionRequest): string {
-  if (action.description?.trim()) return action.description.trim();
-  const allow = verbsFor(action.name, action.args).allow;
-  const scope =
-    action.scope && action.scope !== action.name ? action.scope : "";
-  return scope ? `Allow ${allow} ${clip(scope, 72)}` : `Allow ${allow}`;
 }
 
 function ActionCard({
@@ -471,45 +559,89 @@ function ActionCard({
   onChange: (value: string) => void;
   disabled: boolean;
 }) {
-  const [details, setDetails] = useState(false);
+  const [rawOpen, setRawOpen] = useState(false);
   const canEdit = action.allowedDecisions.includes("edit") && !disabled;
+  const view = interruptView(action);
   const scope =
     action.scope && action.scope !== action.name ? action.scope : "";
+
   return (
-    <div>
-      <div className="flex items-start gap-2">
+    <div className="rounded-xl">
+      <div className="flex items-start gap-2.5">
         <StepGlyph name={action.name} ns={[]} />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium leading-snug text-foreground">
-            {actionTitle(action)}
-          </p>
-          {(scope || action.costHint) && (
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
-              {scope ? <span className="truncate">{scope}</span> : null}
-              {action.costHint ? (
-                <span className="inline-flex items-center gap-1">
-                  <TokenIcon />
-                  {action.costHint}
-                </span>
-              ) : null}
+        <div className="min-w-0 flex-1 space-y-2">
+          <div>
+            <p className="text-[15px] font-medium leading-snug text-foreground">
+              {view.bluf}
             </p>
+            {(scope || action.costHint) && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
+                {scope ? <span className="truncate">{scope}</span> : null}
+                {action.costHint ? (
+                  <span className="inline-flex items-center gap-1">
+                    <TokenIcon />
+                    {action.costHint}
+                  </span>
+                ) : null}
+              </p>
+            )}
+          </div>
+
+          {view.willDo.length > 0 && (
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                Action plan
+              </p>
+              <ul className="mt-1 space-y-1 text-[13px] leading-relaxed text-foreground/90">
+                {view.willDo.map((line) => (
+                  <li key={line} className="flex gap-2">
+                    <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-muted" />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
+
+          {view.detail?.text ? (
+            <div className="rounded-lg border border-border/60 bg-white p-2.5 dark:bg-black">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                {view.detail.label}
+              </p>
+              <div className="mt-1 max-h-[min(40vh,24rem)] overflow-y-auto">
+                <p
+                  className={
+                    view.detail.mono
+                      ? "whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-foreground/90"
+                      : "whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90"
+                  }
+                >
+                  {view.detail.text}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
           <button
             type="button"
-            className="mt-1 text-[12px] text-muted hover:text-foreground"
-            onClick={() => setDetails((value) => !value)}
+            className="text-[12px] text-muted hover:text-foreground"
+            onClick={() => setRawOpen((open) => !open)}
           >
-            {details ? "Hide details" : "Details"}
+            {rawOpen
+              ? "Hide raw arguments"
+              : canEdit
+                ? "Edit raw arguments"
+                : "Show raw arguments"}
           </button>
-          {details &&
+          {rawOpen &&
             (canEdit ? (
               <textarea
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
-                className="mt-1.5 h-24 w-full resize-y rounded-md border border-border bg-transparent p-2 font-mono text-[11px]"
+                className="mt-1 h-28 w-full resize-y rounded-md border border-border bg-transparent p-2 font-mono text-[11px]"
               />
             ) : (
-              <pre className="mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
+              <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
                 {JSON.stringify(action.args, null, 2)}
               </pre>
             ))}

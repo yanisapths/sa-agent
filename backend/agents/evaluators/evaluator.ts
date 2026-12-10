@@ -8,7 +8,7 @@
  * bun run eval:harbor:langsmith        Harbor on LangSmith Cloud MicroVMs
  */
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { chatArtifactSchema } from "../../contract/chat-response";
+import { chatResponseSchema } from "../../contract/chat-response";
 
 export interface EvaluationResult {
   key: string;
@@ -75,7 +75,7 @@ function extractJsonObject(text: string): unknown {
 export function jsonContractEvaluator(params: AgentEvalParams): EvaluationResult {
   const text = params.outputs.text ?? lastAiText(params.outputs.messages);
   try {
-    const parsed = chatArtifactSchema.safeParse(extractJsonObject(text));
+    const parsed = chatResponseSchema.safeParse(extractJsonObject(text));
     return {
       key: "json_contract",
       score: parsed.success,

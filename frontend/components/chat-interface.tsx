@@ -71,8 +71,8 @@ export function ChatInterface() {
   const { models, model, setModel, refreshQuota, providerStatus, openProviderDialog } = useGateway();
   const { attached } = useWorkspace();
   const [input, setInput] = useState("");
-  /** Caveman is on until the human dismisses the chip. */
-  const [caveman, setCaveman] = useState(true);
+  /** Caveman only when the human adds `/caveman`; sticky until dismissed. */
+  const [caveman, setCaveman] = useState(false);
 
   const handleSend = (
     text: string,
@@ -206,7 +206,7 @@ export function ChatInterface() {
       {hasMessages && (
         <div className="relative z-1 bg-background/50 backdrop-blur-sm p-4 msg-enter">
           {waitingForApproval && (
-            <div className="mx-auto mb-3 max-h-[40vh] max-w-6xl overflow-y-auto">
+            <div className="mx-auto mb-3 max-h-[70vh] max-w-6xl">
               <PlanPanel
                 interrupt={lastMessage?.interrupt}
                 waiting

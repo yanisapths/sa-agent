@@ -18,7 +18,7 @@ import {
 import { type ChatUsage } from "@/features/gateway/types";
 import { type ChatArtifact as StoredArtifact } from "@/features/artifacts/types";
 import { AGENT_API, authHeaders, authorizedFetch, userFacingApiError } from "@/lib/api";
-import { type ChatArtifact } from "@/lib/chat-response";
+import { type ChatResponse } from "@/lib/chat-response";
 import { CONNECTIONS_HEADER, type Connection } from "@/lib/connection";
 import {
   asFeedbackEvent,
@@ -38,277 +38,6 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-function parseMarkdownApiSpec(markdown: string): UIPart | null {
-  // Must look like an API spec document
-  if (!markdown.includes("## Endpoint") && !markdown.includes("## endpoint")) {
-    return null;
-  }
-
-  const lines = markdown.split("\n");
-
-  let title = "";
-  const titleLine = lines.find((l) => l.startsWith("# "));
-  if (titleLine) title = titleLine.replace(/^# /, "").trim();
-
-  let method = "GET";
-  let endpoint = "";
-
-  const endpointSectionIdx = lines.findIndex((l) =>
-    /^## endpoint/i.test(l.trim()),
-  );
-  if (endpointSectionIdx !== -1) {
-    // Look for the code block after the heading
-    let inBlock = false;
-    for (let i = endpointSectionIdx + 1; i < lines.length; i++) {
-      const l = lines[i].trim();
-      if (l.startsWith("```")) {
-        if (!inBlock) {
-          inBlock = true;
-          continue;
-        } else break; // closing fence
-      }
-      if (inBlock && l) {
-        // e.g. "GET /some/path" or just "/some/path"
-        const parts = l.split(/\s+/);
-        const httpMethods = [
-          "GET",
-          "POST",
-          "PUT",
-          "PATCH",
-          "DELETE",
-          "HEAD",
-          "OPTIONS",
-        ];
-        if (httpMethods.includes(parts[0].toUpperCase())) {
-          method = parts[0].toUpperCase();
-          endpoint = parts.slice(1).join(" ");
-        } else {
-          endpoint = l;
-        }
-        break;
-      }
-      // Also handle inline backtick: `GET /path`
-      const inlineMatch = l.match(/`(GET|POST|PUT|PATCH|DELETE)\s+([^`]+)`/i);
-      if (inlineMatch) {
-        method = inlineMatch[1].toUpperCase();
-        endpoint = inlineMatch[2];
-        break;
-      }
-    }
-  }
-
-  let description = "";
-  const descSectionIdx = lines.findIndex((l) =>
-    /^## description/i.test(l.trim()),
-  );
-  if (descSectionIdx !== -1) {
-    const descLines: string[] = [];
-    for (let i = descSectionIdx + 1; i < lines.length; i++) {
-      if (lines[i].startsWith("## ")) break;
-      if (lines[i].trim()) descLines.push(lines[i].trim());
-    }
-    description = descLines.join(" ");
-  }
-
-  let auth = "";
-  const authSectionIdx = lines.findIndex((l) =>
-    /^## (authentication|auth|authorization)/i.test(l.trim()),
-  );
-  if (authSectionIdx !== -1) {
-    for (let i = authSectionIdx + 1; i < lines.length; i++) {
-      if (lines[i].startsWith("## ")) break;
-      const l = lines[i].trim();
-      if (l) {
-        auth = l.replace(/^[-*]\s*/, "");
-        break;
-      }
-    }
-  }
-
-  const parameters: Record<string, unknown>[] = [];
-  const paramSectionIdx = lines.findIndex((l) =>
-    /^## (query parameters|parameters|request parameters)/i.test(l.trim()),
-  );
-  if (paramSectionIdx !== -1) {
-    // Find all pipe-delimited table rows
-    let headerCols: string[] = [];
-    let passedSeparator = false;
-    for (let i = paramSectionIdx + 1; i < lines.length; i++) {
-      if (lines[i].startsWith("## ")) break;
-      const l = lines[i].trim();
-      if (!l.startsWith("|")) continue;
-
-      const cols = l
-        .split("|")
-        .map((c) => c.trim())
-        .filter(Boolean);
-
-      // Header row
-      if (!headerCols.length) {
-        headerCols = cols.map((c) => c.toLowerCase());
-        continue;
-      }
-      // Separator row (----)
-      if (!passedSeparator) {
-        passedSeparator = true;
-        continue;
-      }
-
-      // Data row — map by header position
-      const get = (key: string) => {
-        const idx = headerCols.findIndex((h) => h.includes(key));
-        return idx !== -1 ? (cols[idx]?.replace(/`/g, "").trim() ?? "") : "";
-      };
-
-      const param: Record<string, unknown> = {
-        name:
-          get("parameter") ||
-          get("param") ||
-          get("name") ||
-          cols[0]?.replace(/`/g, "") ||
-          "",
-        type: get("type") || "string",
-        in: "query",
-        required: /yes|true/i.test(get("required")),
-        description: get("description") || "",
-      };
-      const def = get("default");
-      if (def && def !== "-") param.default = def;
-
-      if (param.name) parameters.push(param);
-    }
-  }
-
-  const responses: Record<string, unknown> = {};
-
-  const responseSectionIdx = lines.findIndex((l) =>
-    /^## (response|responses)/i.test(l.trim()),
-  );
-
-  if (responseSectionIdx !== -1) {
-    let currentCode: string | null = null;
-    let currentDesc = "";
-    let inCodeBlock = false;
-    let codeLines: string[] = [];
-    let codeLang = "";
-
-    const flushCode = () => {
-      if (currentCode && codeLines.length) {
-        const raw = codeLines.join("\n").trim();
-        let example: unknown = undefined;
-        try {
-          example = JSON.parse(raw);
-        } catch {
-          /* not JSON */
-        }
-
-        responses[currentCode] = {
-          description: currentDesc,
-          ...(example !== undefined
-            ? {
-                content: {
-                  "application/json": {
-                    example,
-                    schema: inferSchema(example),
-                  },
-                },
-              }
-            : { content: { [codeLang || "text"]: { example: raw } } }),
-        };
-      }
-      codeLines = [];
-      codeLang = "";
-    };
-
-    for (let i = responseSectionIdx + 1; i < lines.length; i++) {
-      const l = lines[i];
-      const lt = l.trim();
-
-      // New top-level section ends responses
-      if (lt.startsWith("## ") && i > responseSectionIdx + 1) break;
-
-      // ### Success Response (200 OK)  or  ### 200  or  #### 200 Bad Request
-      const responseHeading = lt.match(/^#{2,4}\s+.*?(\d{3})/);
-      if (responseHeading) {
-        flushCode();
-        currentCode = responseHeading[1];
-        currentDesc = lt.replace(/^#{2,4}\s+/, "").trim();
-        inCodeBlock = false;
-        continue;
-      }
-
-      if (!currentCode) continue;
-
-      if (lt.startsWith("```")) {
-        if (!inCodeBlock) {
-          inCodeBlock = true;
-          codeLang = lt.slice(3).trim();
-        } else {
-          inCodeBlock = false;
-          flushCode();
-        }
-        continue;
-      }
-
-      if (inCodeBlock) {
-        codeLines.push(l);
-      }
-    }
-    flushCode();
-  }
-
-  const notes: string[] = [];
-  const notesSectionIdx = lines.findIndex((l) =>
-    /^## (notes|note|important)/i.test(l.trim()),
-  );
-  if (notesSectionIdx !== -1) {
-    for (let i = notesSectionIdx + 1; i < lines.length; i++) {
-      if (lines[i].startsWith("## ")) break;
-      const l = lines[i].trim();
-      if (l && (l.startsWith("-") || l.startsWith("*") || l.startsWith("•"))) {
-        notes.push(l.replace(/^[-*•]\s*/, ""));
-      } else if (l) {
-        notes.push(l);
-      }
-    }
-  }
-
-  if (!endpoint && !method) return null;
-
-  return {
-    type: "api_spec",
-    text: "",
-    title,
-    method,
-    endpoint,
-    description,
-    auth,
-    parameters,
-    responses,
-    componentSchemas: {},
-    notes,
-  } as UIPart;
-}
-
-function inferSchema(value: unknown): Record<string, unknown> {
-  if (value === null) return { type: "null" };
-  if (Array.isArray(value)) {
-    return {
-      type: "array",
-      items: value.length ? inferSchema(value[0]) : {},
-    };
-  }
-  if (typeof value === "object") {
-    const props: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      props[k] = inferSchema(v);
-    }
-    return { type: "object", properties: props };
-  }
-  return { type: typeof value };
-}
-
-
 function phaseFromTurn(
   usage: ChatUsage | undefined,
   artifacts: { phase?: string | null }[],
@@ -320,63 +49,24 @@ function phaseFromTurn(
   return fromFile ?? null;
 }
 
-function artifactToPart(
-  type: string,
-  payload: ChatArtifact & Record<string, string | undefined>,
-): UIPart {
-  if (type === "sql") {
-    return {
-      type: "sql",
-      text: payload.sql ?? "",
-      query: payload.sql ?? "",
-      reasoning: payload.reasoning ?? "",
-    } as UIPart;
+function responseToPart(payload: unknown): UIPart {
+  const rec =
+    payload && typeof payload === "object" && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : {};
+  let text =
+    typeof rec.content === "string"
+      ? rec.content
+      : typeof rec.text === "string"
+        ? rec.text
+        : typeof payload === "string"
+          ? payload
+          : "";
+  text = text.replace(/^ai:\s*/i, "").trim();
+  if (!text && Object.keys(rec).length > 0) {
+    text = JSON.stringify(payload, null, 2);
   }
-  if (type === "code") {
-    return {
-      type: "code",
-      text: payload.code ?? "",
-      language: payload.language ?? "text",
-      filename: payload.filename ?? "",
-      title: payload.title ?? "",
-      description: payload.description ?? "",
-      code: payload.code ?? payload.content ?? "",
-    } as UIPart;
-  }
-  if (type === "api_spec") {
-    return {
-      type: "api_spec",
-      text: "",
-      title: payload.title ?? "",
-      version: payload.version ?? "",
-      method: (payload.method ?? "GET").toUpperCase(),
-      endpoint: payload.endpoint ?? "",
-      description: payload.description ?? "",
-      auth: payload.auth ?? "",
-      parameters: payload.parameters ?? [],
-      responses: payload.responses ?? {},
-      componentSchemas: payload.componentSchemas ?? {},
-      notes: payload.notes ?? [],
-    } as UIPart;
-  }
-  if (type === "diagram") {
-    return {
-      type: "diagram",
-      text: "",
-      diagramType: payload.diagramType ?? "sequenceDiagram",
-      title: payload.title ?? "",
-      content: payload.content ?? "",
-    } as UIPart;
-  }
-
-  let rawText: string =
-    typeof payload.text === "string"
-      ? payload.text
-      : typeof payload.outputs_preview === "string"
-        ? payload.outputs_preview.replace(/^ai:\s*/i, "")
-        : JSON.stringify(payload, null, 2);
-  rawText = rawText.replace(/^ai:\s*/i, "").trim();
-  return parseMarkdownApiSpec(rawText) ?? ({ type: "text", text: rawText } as UIPart);
+  return { type: "text", text };
 }
 
 const THREAD_PRODUCT_CONFLICT = /belongs to another product/i;
@@ -562,8 +252,7 @@ export const useChat = () => {
           ok?: boolean;
           error?: string;
           threadId?: string;
-          type?: string;
-          data?: ChatArtifact;
+          data?: ChatResponse;
           artifacts?: StoredArtifact[];
           usage?: ChatUsage;
           feedback?: { user_score?: string; runId?: string };
@@ -591,9 +280,7 @@ export const useChat = () => {
           threadRef.current = json.threadId;
           rememberThread(json.threadId);
         }
-        const payload = (json.data ?? {}) as ChatArtifact &
-          Record<string, string | undefined>;
-        const part = artifactToPart(json.type ?? payload.type ?? "text", payload);
+        const part = responseToPart(json.data ?? {});
         const feedback = asFeedbackEvent(json.feedback);
         patchAssistant(setMessages, assistantId, (current) => ({
           ...current,
@@ -684,10 +371,7 @@ export const useChat = () => {
         }
         if (event === "values") {
           const payload = data as ValuesPayload;
-          const part = artifactToPart(
-            payload.type,
-            payload.data as ChatArtifact & Record<string, string | undefined>,
-          );
+          const part = responseToPart(payload.data);
           patchAssistant(setMessages, assistantId, {
             parts: [part],
             artifacts: payload.artifacts,
@@ -824,6 +508,7 @@ export const useChat = () => {
         role: "assistant",
         parts: [],
         steps: [],
+        startedAt: Date.now(),
       },
     ]);
     setStatus("submitted");
@@ -841,7 +526,7 @@ export const useChat = () => {
       if (threadId) formData.append("threadId", threadId);
       if (model) formData.append("model", model);
       if (phase) formData.append("phase", phase);
-      formData.append("style", style ?? "caveman");
+      formData.append("style", style ?? "off");
       if (skill) formData.append("skill", skill);
       if (agentId) formData.append("agentId", agentId);
       if (workspaceId) formData.append("workspaceId", workspaceId);

@@ -19,7 +19,7 @@ import {
 import { isBrowserRoot } from "../workspace/source";
 import type { ChatSseEvent } from "./events";
 import { recordAssistantTurn } from "../chats/service";
-import { persistTurnArtifacts, artifactFromState } from "./finalize";
+import { persistTurnArtifacts, responseFromState } from "./finalize";
 import { mintFeedbackUrls, type ChatFeedback } from "./feedback";
 import {
   autoApproveDecisions,
@@ -294,7 +294,6 @@ export async function finishTurn(opts: {
   values: unknown;
   emit?: (event: ChatSseEvent) => void;
 }): Promise<{
-  type: string;
   data: unknown;
   artifacts: unknown[];
   feedback: ChatFeedback | null;
@@ -310,7 +309,7 @@ export async function finishTurn(opts: {
     }),
   );
   if (opts.emit) opts.emit(valuesEvent(opts.values, artifacts));
-  const { type, data } = artifactFromState(opts.values);
+  const data = responseFromState(opts.values);
   const feedback = await mintFeedbackUrls(
     opts.run.runId,
     opts.run.threadId,
@@ -319,7 +318,6 @@ export async function finishTurn(opts: {
   await recordAssistantTurn({
     userId: opts.run.userId,
     threadId: opts.run.threadId,
-    type,
     data,
     artifacts,
     feedback: feedback ?? undefined,
@@ -330,7 +328,7 @@ export async function finishTurn(opts: {
       data: { user_score: feedback.urls.user_score, runId: feedback.runId },
     });
   }
-  return { type, data, artifacts, feedback };
+  return { data, artifacts, feedback };
 }
 
 export async function invokeAgentTurn(opts: {
@@ -341,7 +339,6 @@ export async function invokeAgentTurn(opts: {
   signal: AbortSignal;
   onProgress?: () => void;
 }): Promise<{
-  type: string;
   data: unknown;
   artifacts: unknown[];
   values: unknown;
@@ -412,7 +409,7 @@ export function parseDecisions(raw: unknown): HitlDecision[] {
         message:
           typeof rec.message === "string"
             ? rec.message
-            : "User rejected this action. Do not retry the same tool call.",
+            : "User rejected this action. Do not retry the same tool call; revise the approach or ask what they want instead.",
       };
     }
     if (type === "edit") {

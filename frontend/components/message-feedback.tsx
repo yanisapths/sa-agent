@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { type ChatFeedback, type UserScore } from "@/lib/chat-stream";
 
@@ -17,8 +17,27 @@ export function MessageFeedback({
   const [downOpen, setDownOpen] = useState(false);
   const [comment, setComment] = useState(feedback.comment ?? "");
   const [busy, setBusy] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const locked = disabled || busy || selected !== undefined;
+
+  useEffect(() => {
+    if (!downOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setDownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDownOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [downOpen]);
 
   const send = async (score: UserScore, note?: string) => {
     if (locked) return;
@@ -34,14 +53,14 @@ export function MessageFeedback({
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div ref={rootRef} className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1">
         <button
           type="button"
           aria-label="Helpful"
           disabled={locked && selected !== 1}
           onClick={() => void send(1)}
-          className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
+          className={`hover:cursor-pointer inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
             selected === 1
               ? "text-foreground"
               : "text-muted/80 hover:bg-muted/20 hover:text-foreground"
@@ -61,7 +80,7 @@ export function MessageFeedback({
             if (selected !== undefined) return;
             setDownOpen((open) => !open);
           }}
-          className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
+          className={`hover:cursor-pointer inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
             selected === -1
               ? "text-foreground"
               : "text-muted/80 hover:bg-muted/20 hover:text-foreground"

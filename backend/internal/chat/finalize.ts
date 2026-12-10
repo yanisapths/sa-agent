@@ -1,7 +1,7 @@
-import type { ChatArtifact } from "../../contract/chat-response";
+import type { ChatResponse } from "../../contract/chat-response";
 import {
   lastAssistantContent,
-  normalizeArtifact,
+  normalizeResponse,
   stripThinking,
   tryParseJsonObject,
 } from "../artifacts";
@@ -12,16 +12,9 @@ import {
 import { listFiles as listArtifactFiles } from "../artifactStore/service";
 import { persistVaultEdits, type VaultMount } from "../vault/mount";
 
-export function artifactFromState(result: unknown): {
-  type: string;
-  data: ChatArtifact;
-} {
+export function responseFromState(result: unknown): ChatResponse {
   const raw = stripThinking(lastAssistantContent(result));
-  const parsed = tryParseJsonObject(raw);
-  const data = parsed?.type
-    ? normalizeArtifact(parsed)
-    : { type: "text" as const, text: raw };
-  return { type: data.type, data };
+  return normalizeResponse(tryParseJsonObject(raw), raw);
 }
 
 export async function persistTurnArtifacts(opts: {

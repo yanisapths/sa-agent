@@ -79,7 +79,7 @@ interface ChatInputProps {
     mentions: string[],
     /** Phase specialist to pin, from a `/sa-*` or `/pvt-*` command. */
     phase?: string,
-    /** Sticky reply style. Default caveman; dismiss the chip to refuse. */
+    /** Sticky reply style. Opt-in via `/caveman`; dismiss the chip to turn off. */
     style?: string,
     /** User skill name from a `/skill-name` command. */
     skill?: string,
@@ -96,7 +96,7 @@ interface ChatInputProps {
   model?: string | null;
   onModelChange?: (model: string | null) => void;
   hasMessages?: boolean;
-  /** Caveman starts on. Parent keeps the choice across the empty/thread remount. */
+  /** Caveman only when `/caveman` is selected. Parent keeps the choice across remount. */
   caveman?: boolean;
   onCavemanChange?: (on: boolean) => void;
 }
@@ -147,7 +147,7 @@ export function ChatInput({
   model = null,
   onModelChange,
   hasMessages,
-  caveman = true,
+  caveman = false,
   onCavemanChange,
 }: ChatInputProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -163,12 +163,15 @@ export function ChatInput({
   const [pickedMentions, setPickedMentions] = useState<string[]>([]);
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const [addFolderOpen, setAddFolderOpen] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const folderMenuRef = useRef<HTMLDivElement>(null);
+  const folderButtonRef = useRef<HTMLButtonElement>(null);
   const { workspaces, attached, attach, detach, create } = useWorkspace();
   const slashQuery = matchSlashQuery(value);
   const slashOptions =
-    slashQuery === null
+    slashQuery === null || !composerFocused
       ? []
       : filterSlashCommands(
           slashQuery,
@@ -246,7 +249,8 @@ export function ChatInput({
     }, 350);
     return () => window.clearTimeout(handle);
   }, [value, agentId, slashQuery, slashCommands]);
-  const mentionMatch = slashQuery !== null ? null : value.match(/@([^\s]*)$/);
+  const mentionMatch =
+    slashQuery !== null || !composerFocused ? null : value.match(/@([^\s]*)$/);
   const mentionQuery = mentionMatch ? mentionMatch[1] : null;
   const mentions = useChatMentions(mentionQuery);
   const mentionOptions =
@@ -261,6 +265,29 @@ export function ChatInput({
             );
           })
           .slice(0, 8);
+
+  useEffect(() => {
+    if (!folderMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        folderMenuRef.current?.contains(target) ||
+        folderButtonRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setFolderMenuOpen(false);
+    };
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setFolderMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [folderMenuOpen]);
 
   const updateSlashCommands = (
     updater: (prev: SlashCommand[]) => SlashCommand[],
@@ -423,17 +450,31 @@ export function ChatInput({
           onSelect={insertSlashCommand}
           hasMessages={hasMessages}
         />
-        {detectMatch && slashQuery === null && mentionOptions.length === 0 ? (
+        {detectMatch &&
+        composerFocused &&
+        slashQuery === null &&
+        mentionOptions.length === 0 ? (
           <div className="absolute bottom-full left-0 right-0 z-10 mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 shadow-[6px_2px_35px_rgba(0,0,0,0.05)]">
             <p className="min-w-0 truncate text-sm">
               Use <span className="font-medium">/{detectMatch.skillName}</span>?
               <span className="ml-2 text-xs text-muted">{detectMatch.reason}</span>
             </p>
             <div className="flex shrink-0 gap-1">
-              <Button type="button" size="sm" variant="ghost" onClick={() => setDetectMatch(null)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setDetectMatch(null)}
+              >
                 Dismiss
               </Button>
-              <Button type="button" size="sm" onClick={acceptDetect}>
+              <Button
+                type="button"
+                size="sm"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={acceptDetect}
+              >
                 Use skill
               </Button>
             </div>
@@ -465,7 +506,11 @@ export function ChatInput({
           </ul>
         )}
         {folderMenuOpen && (
-          <div className="absolute bottom-14 left-3 z-20 w-64 overflow-hidden rounded-xl border border-border bg-surface shadow-lg">
+          <div
+            ref={folderMenuRef}
+            role="menu"
+            className="absolute bottom-14 left-3 z-20 w-64 overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
+          >
             {workspaces.length === 0 ? (
               <p className="px-3 py-2 text-xs text-muted">
                 No project folders yet.
@@ -476,6 +521,7 @@ export function ChatInput({
                   <li key={ws.id}>
                     <button
                       type="button"
+                      role="menuitem"
                       className="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-muted/10"
                       onClick={() => {
                         attach(ws.id);
@@ -493,6 +539,7 @@ export function ChatInput({
             )}
             <button
               type="button"
+              role="menuitem"
               className="w-full border-t border-border px-3 py-2 text-left text-xs font-medium hover:bg-muted/10"
               onClick={() => {
                 setFolderMenuOpen(false);
@@ -628,6 +675,8 @@ export function ChatInput({
               value={value}
               onChange={(e) => handleInputChange(e.target.value)}
               onKeyDown={handleKeyDown}
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => setComposerFocused(false)}
               disabled={isLoading}
               rows={1}
               className="block w-full min-h-[5.75rem] resize-none overflow-hidden border-0 bg-transparent p-4 mb-14 text-foreground outline-none ring-0 placeholder:text-muted"
@@ -646,10 +695,13 @@ export function ChatInput({
               <PlusIcon size={18} />
             </Button>
             <Button
+              ref={folderButtonRef}
               type="button"
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 rounded-lg px-2 text-xs"
+              aria-expanded={folderMenuOpen}
+              aria-haspopup="menu"
               onClick={() => setFolderMenuOpen((open) => !open)}
               title="Work in a folder"
             >

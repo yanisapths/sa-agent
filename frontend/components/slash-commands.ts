@@ -30,7 +30,7 @@ export const CAVEMAN_COMMAND: SlashCommand = {
   token: "/caveman",
   aliases: ["/cave"],
   label: "Caveman",
-  description: "Short declarative replies. No fluff. Default on; dismiss to refuse",
+  description: "Short declarative replies. No fluff. Opt-in; dismiss to turn off",
   chipLabel: "Caveman",
   promptPrefix: "",
   kind: "style",
@@ -43,9 +43,9 @@ export const CAVEMAN_COMMAND: SlashCommand = {
  * `/jira` and `/jira-create` are MCP commands: they rewrite the message so the
  * agent knows to read or create a ticket. The phase commands name which
  * specialist runs, deterministically, instead of leaving it to the router.
- * `/caveman` is the default sticky style: it does not rewrite the text, starts
- * on, and survives across sends until the chip is dismissed. Skill commands
- * pin a built-in or user-uploaded skill for the turn.
+ * `/caveman` is an opt-in sticky style: it does not rewrite the text, and
+ * survives across sends until the chip is dismissed. Skill commands pin a
+ * built-in or user-uploaded skill for the turn.
  *
  * The `sa-` prefix is the feature loop; `pvt-` is the separate Production
  * Verification Test prep track. They are not phases of one another.
@@ -240,7 +240,7 @@ export function selectedPhase(
   return commands.find(isPhaseCommand)?.phase;
 }
 
-/** Sticky reply style. Caveman is on unless the chip is gone. */
+/** Sticky reply style. Caveman only when the chip is present. */
 export function selectedStyle(
   commands: readonly SlashCommand[],
 ): "caveman" | "off" {

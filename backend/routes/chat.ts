@@ -321,8 +321,8 @@ function requestedPhase(body: Record<string, unknown>): string | undefined {
 }
 
 /**
- * A style is a conversational voice, not a specialist. Caveman is the
- * default; the human has to send `off` (or `normal`) to refuse it.
+ * A style is a conversational voice, not a specialist. Default is ordinary
+ * prose (`off`); caveman only when the human sends that style.
  * Unknown values fail here rather than silently no-opping inside the agent.
  */
 function requestedStyle(body: Record<string, unknown>): ChatStyle {
@@ -424,7 +424,7 @@ function workspaceDirective(name: string, root: string): string {
     noHostPath +
     `If a name is wrong, ls the parent; spelling and case may differ (e.g. Redme.md). ` +
     `You can write this repo: edit_file or write_file (human approval). ` +
-    `Never reply with type:code or a patch claiming you have no filesystem. ` +
+    `Never claim you have no filesystem or only paste a patch in chat JSON instead of editing. ` +
     `Small attached-folder edits do not wait for discuss/plan — apply them. ` +
     `/artifacts/*.md is still virtual phase scratch (write_file). ` +
     `Mentioned vault files are at /vault/folder/file and can be edited with edit_file / write_file. ` +
@@ -756,7 +756,6 @@ async function chatHandler(
         res.json({
           ok: true,
           threadId,
-          type: result.type,
           data: result.data,
           artifacts: result.artifacts,
           usage: await usagePayload(collector, model, phase, executionMs, kind, product.slug, gatewayCred),
@@ -938,7 +937,6 @@ async function resumeHandler(
       res.json({
         ok: true,
         threadId,
-        type: finished.type,
         data: finished.data,
         artifacts: finished.artifacts,
         usage: await usagePayload(

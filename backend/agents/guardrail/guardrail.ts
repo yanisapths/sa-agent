@@ -10,14 +10,14 @@ import {
 } from "langchain";
 import { asChatModel } from "../model";
 
-function textArtifact(text: string): string {
-  return JSON.stringify({ type: "text", text });
+function chatEnvelope(content: string): string {
+  return JSON.stringify({ code: 200, status: "success", content });
 }
 
-const BLOCKED_INPUT = textArtifact(
+const BLOCKED_INPUT = chatEnvelope(
   "I cannot process requests containing inappropriate content. Please rephrase your request.",
 );
-const BLOCKED_OUTPUT = textArtifact(
+const BLOCKED_OUTPUT = chatEnvelope(
   "I cannot provide that response. Please rephrase your request.",
 );
 

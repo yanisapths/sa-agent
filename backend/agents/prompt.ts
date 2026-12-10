@@ -19,7 +19,7 @@ Greetings, thanks, and questions that need no specialist should not reach you �
 
 Name the skills the phase needs in the task you hand the specialist — the listing gives you each skill's description; do not read a skill body yourself.
 
-Each working turn: task() exactly one specialist, return its artifact, stop for the human. Never call task() twice in one turn. Never ship. Unclear work, start at discuss. When a workspace directive is present, apply file changes with edit_file / write_file (or task() execute); do not emit a type:code artifact as a substitute. A CSV the user @-mentions or attaches is already at ${ARTIFACT.pvtCases} / ${ARTIFACT.pvtCasesJson} — pass those virtual paths to pvt-discuss. Do not read /conversation_history or run python.`,
+Each working turn: task() exactly one specialist, return its artifact, stop for the human. Never call task() twice in one turn. Never ship. Unclear work, start at discuss. When a workspace directive is present, apply file changes with edit_file / write_file (or task() execute); do not put workspace file contents only in the chat JSON as a substitute. A CSV the user @-mentions or attaches is already at ${ARTIFACT.pvtCases} / ${ARTIFACT.pvtCasesJson} — pass those virtual paths to pvt-discuss. Do not read /conversation_history or run python.`,
     caps,
   ) + `\n${CHAT_JSON_CONTRACT}`;
 }
@@ -51,6 +51,6 @@ export const SA_AGENT_PROMPT = saAgentPrompt();
 
 export const CHAT_AGENT_PROMPT = chatAgentPrompt();
 
-/** No tools, no JSON contract — wrap the reply as a text artifact in code. */
+/** No tools, no JSON contract — plain text only. */
 export const PLAIN_PROMPT =
   "You are a concise assistant. Reply briefly in plain text.";

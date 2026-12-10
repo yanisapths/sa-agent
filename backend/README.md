@@ -393,10 +393,10 @@ Pass the `threadId` returned by the previous response to continue a session.
 Turns upsert a row in `chat_threads` and append to `chat_messages`
 so the GUI can list, reopen, and delete sessions. Run `sql/chats.sql` first.
 
-**JSON** (`Accept: application/json`, the default): `{ ok, threadId, type,
-data, artifacts, usage }` where `type` is one of `text`, `api_spec`, `sql`,
-`diagram`, or `code`. Interrupts are auto-approved so non-GUI clients still
-get a finished turn.
+**JSON** (`Accept: application/json`, the default): `{ ok, threadId, data,
+artifacts, usage }` where `data` is `{ code, status, content }` (HTTP-style
+envelope; user-facing answer in `content`). Interrupts are auto-approved so
+non-GUI clients still get a finished turn.
 
 **SSE** (`Accept: text/event-stream`): events `thread`, `messages`, `step`,
 `interrupt`, `values`, `usage`, `done`, `error`. `done.status` is `complete`

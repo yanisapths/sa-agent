@@ -12,8 +12,8 @@ const cache = new Map<string, string>();
 export const CHAT_STYLES = ["caveman", "off"] as const;
 export type ChatStyle = (typeof CHAT_STYLES)[number];
 
-/** Conversational default. Harness turns still skip injection. */
-export const DEFAULT_CHAT_STYLE: ChatStyle = "caveman";
+/** Conversational default. Caveman only when the user sends `/caveman`. */
+export const DEFAULT_CHAT_STYLE: ChatStyle = "off";
 
 export function isChatStyle(value: string): value is ChatStyle {
   return (CHAT_STYLES as readonly string[]).includes(value);

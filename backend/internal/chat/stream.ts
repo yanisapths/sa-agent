@@ -3,7 +3,7 @@ import { PHASE, PVT_PHASE } from "../../agents/harness";
 import { AGENT_INTERRUPT_ON } from "../../agents/interrupt-on";
 import { config } from "../../config";
 import type { ChatSseEvent } from "./events";
-import { artifactFromState } from "./finalize";
+import { responseFromState } from "./finalize";
 
 const STREAM_MODES = new Set(["messages", "updates", "values", "custom", "debug", "tools"]);
 
@@ -69,10 +69,47 @@ function contentText(content: unknown): string {
     .map((block) => {
       if (typeof block === "string") return block;
       const rec = asRecord(block);
+      const type = String(rec.type ?? "text");
+      // Reasoning / thinking blocks are streamed separately into the thought panel.
+      if (/^(reasoning|reasoning_content|thinking)$/i.test(type)) return "";
       if (typeof rec.text === "string") return rec.text;
       return "";
     })
     .join("");
+}
+
+function kwargsOf(msg: Record<string, unknown>): Record<string, unknown> {
+  return asRecord(msg.additional_kwargs ?? msg.additionalKwargs);
+}
+
+/** Model chain-of-thought from OpenAI-compatible `reasoning_content` or content blocks. */
+export function reasoningText(msg: Record<string, unknown>): string {
+  const kwargs = kwargsOf(msg);
+  if (typeof kwargs.reasoning_content === "string" && kwargs.reasoning_content) {
+    return kwargs.reasoning_content;
+  }
+  if (typeof kwargs.reasoning === "string" && kwargs.reasoning) {
+    return kwargs.reasoning;
+  }
+  const content = msg.content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block) => {
+      if (!block || typeof block !== "object") return "";
+      const rec = asRecord(block);
+      const type = String(rec.type ?? "");
+      if (!/^(reasoning|reasoning_content|thinking)$/i.test(type)) return "";
+      if (typeof rec.reasoning === "string") return rec.reasoning;
+      if (typeof rec.thinking === "string") return rec.thinking;
+      if (typeof rec.text === "string") return rec.text;
+      return "";
+    })
+    .join("");
+}
+
+function messageId(msg: Record<string, unknown>): string {
+  if (typeof msg.id === "string" && msg.id) return msg.id;
+  return "";
 }
 
 function messageType(msg: Record<string, unknown>): string {
@@ -261,6 +298,10 @@ export function createStreamMapper(): StreamMapper {
   let assistantText = "";
   let lastValues: unknown;
   const steps = new Map<string, string>();
+  /** Accumulated chain-of-thought per model step id. */
+  const reasoning = new Map<string, string>();
+  let modelSeq = 0;
+  let activeModelId: string | null = null;
 
   return {
     get lastValues() {
@@ -279,13 +320,19 @@ export function createStreamMapper(): StreamMapper {
         const [message] = Array.isArray(part.data) ? part.data : [part.data];
         const rec = asRecord(message);
         if (!isAiMessage(rec)) return;
+        const thought = reasoningText(rec);
+        if (thought) {
+          pushReasoning(rec, part.namespace, thought, "append", emit);
+        }
         const delta = contentText(rec.content);
-        if (!delta) {
-          for (const call of toolCallsOf(rec)) {
+        const calls = toolCallsOf(rec);
+        if (calls.length > 0) {
+          completeReasoning(part.namespace, emit);
+          for (const call of calls) {
             emitStep(call, part.namespace, "running", emit, model);
           }
-          return;
         }
+        if (!delta) return;
         assistantText += delta;
         emit({
           event: "messages",
@@ -300,6 +347,10 @@ export function createStreamMapper(): StreamMapper {
       collectMessages(part.data, messages);
       for (const msg of messages) {
         if (isAiMessage(msg)) {
+          const thought = reasoningText(msg);
+          if (thought) {
+            pushReasoning(msg, part.namespace, thought, "replace", emit);
+          }
           const full = contentText(msg.content);
           if (full && full.length >= assistantText.length) {
             assistantText = full;
@@ -308,7 +359,11 @@ export function createStreamMapper(): StreamMapper {
               data: { text: assistantText, ns: part.namespace },
             });
           }
-          for (const call of toolCallsOf(msg)) {
+          const calls = toolCallsOf(msg);
+          if (calls.length > 0 || thought) {
+            completeReasoning(part.namespace, emit);
+          }
+          for (const call of calls) {
             const status = INTERRUPT_TOOLS.has(call.name)
               ? "waiting"
               : "running";
@@ -317,6 +372,7 @@ export function createStreamMapper(): StreamMapper {
           }
         }
         if (isToolMessage(msg)) {
+          completeReasoning(part.namespace, emit);
           const id = String(msg.tool_call_id ?? msg.tool_callId ?? "");
           const name = String(msg.name ?? steps.get(id) ?? "tool");
           const evidence = contentText(msg.content).slice(0, 4000);
@@ -336,6 +392,74 @@ export function createStreamMapper(): StreamMapper {
       }
     },
   };
+
+  function modelStepId(msg: Record<string, unknown>, ns: string[]): string {
+    const id = messageId(msg);
+    if (id) {
+      activeModelId = `model:${id}`;
+      return activeModelId;
+    }
+    if (!activeModelId) {
+      modelSeq += 1;
+      activeModelId = `model:${ns.join("/") || "root"}:${modelSeq}`;
+    }
+    return activeModelId;
+  }
+
+  function pushReasoning(
+    msg: Record<string, unknown>,
+    ns: string[],
+    text: string,
+    mode: "append" | "replace",
+    emit: (event: ChatSseEvent) => void,
+  ): void {
+    if (!text) return;
+    const id = modelStepId(msg, ns);
+    const prev = reasoning.get(id) ?? "";
+    const next =
+      mode === "replace"
+        ? text.length >= prev.length
+          ? text
+          : prev
+        : prev + text;
+    if (!next || next === prev) return;
+    reasoning.set(id, next);
+    emit({
+      event: "step",
+      data: {
+        id,
+        name: "model_request",
+        args: {},
+        status: "running",
+        ns,
+        evidence: next.slice(0, 8000),
+        permission: "allow",
+      },
+    });
+  }
+
+  function completeReasoning(
+    ns: string[],
+    emit: (event: ChatSseEvent) => void,
+  ): void {
+    if (!activeModelId) return;
+    const id = activeModelId;
+    const evidence = reasoning.get(id);
+    activeModelId = null;
+    if (!evidence) return;
+    emit({
+      event: "step",
+      data: {
+        id,
+        name: "model_request",
+        args: {},
+        status: "completed",
+        ns,
+        evidence: evidence.slice(0, 8000),
+        permission: "allow",
+      },
+    });
+  }
 
   function emitStep(
     call: { id: string; name: string; args: Record<string, unknown> },
@@ -363,8 +487,8 @@ export function valuesEvent(
   result: unknown,
   artifacts: unknown[],
 ): Extract<ChatSseEvent, { event: "values" }> {
-  const { type, data } = artifactFromState(result);
-  return { event: "values", data: { type, data, artifacts } };
+  const data = responseFromState(result);
+  return { event: "values", data: { data, artifacts } };
 }
 
 export function isGraphRecursion(err: unknown): boolean {

@@ -1,6 +1,6 @@
 import { type ChatUsage } from "@/features/gateway/types";
 import { type ChatArtifact } from "@/features/artifacts/types";
-import { type ChatArtifact as ChatResponseArtifact } from "@/lib/chat-response";
+import { type ChatResponse } from "@/lib/chat-response";
 
 export type StepStatus =
   | "queued"
@@ -69,8 +69,7 @@ export type ChatSseEventName =
   | "error";
 
 export interface ValuesPayload {
-  type: string;
-  data: ChatResponseArtifact;
+  data: ChatResponse;
   artifacts: ChatArtifact[];
 }
 
