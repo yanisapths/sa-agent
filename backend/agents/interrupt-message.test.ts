@@ -36,4 +36,21 @@ describe("interruptBlufMessage", () => {
     expect(text).toContain("Content preview:");
     expect(text).toContain("# Discuss");
   });
+
+  test("run_shell lists commands and cwd", () => {
+    const text = interruptBlufMessage({
+      name: "run_shell",
+      args: {
+        commands: ["npm test", "go test ./..."],
+        cwd: "backend",
+      },
+    });
+    expect(text.startsWith("Approve running 2 shell command(s) in the project?")).toBe(
+      true,
+    );
+    expect(text).toContain("cwd: backend");
+    expect(text).toContain("- npm test");
+    expect(text).toContain("- go test ./...");
+  });
 });
+

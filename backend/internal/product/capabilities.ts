@@ -16,6 +16,7 @@ export const CAPABILITY_TOOLS = {
     "workspace_read",
     "workspace_grep",
     "workspace_write",
+    "run_shell",
   ],
 } as const satisfies Record<keyof ProductCapabilities, readonly string[]>;
 

@@ -149,6 +149,26 @@ export function interruptBlufMessage(toolCall: ToolCallLike): string {
       .join("\n");
   }
 
+  if (name === "run_shell") {
+    const commands = Array.isArray(args.commands)
+      ? args.commands
+          .map((cmd) => (typeof cmd === "string" ? cmd.trim() : ""))
+          .filter(Boolean)
+      : [];
+    const cwd = asString(args.cwd) || ".";
+    const list =
+      commands.length > 0
+        ? commands.map((cmd) => `- ${clip(cmd, 400)}`).join("\n")
+        : "- (commands missing)";
+    return [
+      `Approve running ${commands.length || "these"} shell command(s) in the project?`,
+      "",
+      `Action plan: execute in the attached project folder (cwd: ${cwd}).`,
+      "",
+      list,
+    ].join("\n");
+  }
+
   if (name === "record_decision") {
     const title = asString(args.title) || "Untitled decision";
     return [

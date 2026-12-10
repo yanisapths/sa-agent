@@ -22,6 +22,7 @@ export const CHAT_TOOLS = [
   "read_jira_user_story",
   "create_jira_ticket",
   "load_user_skill",
+  "run_shell",
 ] as const satisfies readonly ToolName[];
 
 function build(modelId: string | undefined, profile: HarnessProfile) {

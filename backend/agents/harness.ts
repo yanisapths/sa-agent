@@ -89,6 +89,8 @@ const WORKSPACE_READ = [
 
 const WORKSPACE_WRITE = ["workspace_write"] as const satisfies readonly ToolName[];
 
+const SHELL = ["run_shell"] as const satisfies readonly ToolName[];
+
 export interface PhaseContract {
   /** `task` tool name. `ship` has no specialist — a human closes git. */
   owner: string | null;
@@ -117,7 +119,16 @@ export const PHASE: Record<Phase, PhaseContract> = {
     receives:
       "user request, optional ticket key, index hits, live schema orientation",
     produces: `${ARTIFACT.discuss} — scope, gaps, field map, questions for the human`,
-    tools: [...SCHEMA, ...INDEX, ...JIRA, ...MODEL_READ, "build_system_model", ...WRITE, ...WORKSPACE_READ],
+    tools: [
+      ...SCHEMA,
+      ...INDEX,
+      ...JIRA,
+      ...MODEL_READ,
+      "build_system_model",
+      ...WRITE,
+      ...WORKSPACE_READ,
+      ...SHELL,
+    ],
     skills: [
       "/resources/skills/system-analyst/",
       "/resources/skills/system-impact-analysis/",
@@ -132,7 +143,7 @@ export const PHASE: Record<Phase, PhaseContract> = {
     gate: "human",
     receives: `${ARTIFACT.discuss} (approved) + index conventions`,
     produces: `${ARTIFACT.plan} — spec, Mermaid flow, step tasks for execute`,
-    tools: [...SCHEMA, ...INDEX, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ],
+    tools: [...SCHEMA, ...INDEX, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ, ...SHELL],
     skills: [
       "/resources/skills/planning/",
       "/resources/skills/solution-architect/",
@@ -157,6 +168,7 @@ export const PHASE: Record<Phase, PhaseContract> = {
       ...WRITE,
       ...WORKSPACE_READ,
       ...WORKSPACE_WRITE,
+      ...SHELL,
     ],
     skills: [
       "/resources/skills/backend/",
@@ -173,7 +185,7 @@ export const PHASE: Record<Phase, PhaseContract> = {
     gate: "human",
     receives: `${ARTIFACT.discuss} + ${ARTIFACT.plan} + ${ARTIFACT.execute}`,
     produces: `${ARTIFACT.test} — cases, fixtures, quiz of the spec, gaps`,
-    tools: [...SCHEMA, ...INDEX, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ],
+    tools: [...SCHEMA, ...INDEX, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ, ...SHELL],
     skills: [
       "/resources/skills/test-engineer/",
       "/resources/skills/system-model/",
@@ -186,7 +198,15 @@ export const PHASE: Record<Phase, PhaseContract> = {
     gate: "human",
     receives: `${ARTIFACT.plan} + ${ARTIFACT.execute} + ${ARTIFACT.test}`,
     produces: `${ARTIFACT.review} — findings, required refactors, ship-ready or not`,
-    tools: [...SCHEMA, ...INDEX, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ, ...WORKSPACE_WRITE],
+    tools: [
+      ...SCHEMA,
+      ...INDEX,
+      ...MODEL_READ,
+      ...WRITE,
+      ...WORKSPACE_READ,
+      ...WORKSPACE_WRITE,
+      ...SHELL,
+    ],
     skills: [
       "/resources/skills/backend/",
       "/resources/skills/backend-go/",
@@ -224,7 +244,15 @@ export const PVT_PHASE: Record<PvtPhase, PhaseContract> = {
     gate: "human",
     receives: `PVT requirements, the case list at ${ARTIFACT.pvtCasesJson} (from the CSV at ${ARTIFACT.pvtCases}, or a named story), live schema`,
     produces: `${ARTIFACT.pvtDiscuss} — case inventory, tables touched, unrunnable cases, questions`,
-    tools: [...SCHEMA, ...INDEX, ...JIRA, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ],
+    tools: [
+      ...SCHEMA,
+      ...INDEX,
+      ...JIRA,
+      ...MODEL_READ,
+      ...WRITE,
+      ...WORKSPACE_READ,
+      ...SHELL,
+    ],
     skills: [
       "/resources/skills/pvt-prep/",
       "/resources/skills/system-analyst/",
@@ -238,7 +266,7 @@ export const PVT_PHASE: Record<PvtPhase, PhaseContract> = {
     gate: "human",
     receives: `${ARTIFACT.pvtDiscuss} (approved)`,
     produces: `${ARTIFACT.pvtPlan} — scenario groups, script set, pre-window vs in-window split, impact`,
-    tools: [...SCHEMA, ...INDEX, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ],
+    tools: [...SCHEMA, ...INDEX, ...MODEL_READ, ...WRITE, ...WORKSPACE_READ, ...SHELL],
     skills: [
       "/resources/skills/pvt-prep/",
       "/resources/skills/test-engineer/",
@@ -259,6 +287,7 @@ export const PVT_PHASE: Record<PvtPhase, PhaseContract> = {
       ...WRITE,
       ...WORKSPACE_READ,
       ...WORKSPACE_WRITE,
+      ...SHELL,
     ],
     skills: [
       "/resources/skills/pvt-prep/",
@@ -295,6 +324,7 @@ export const ORCHESTRATOR_TOOLS = [
   "workspace_ls",
   "workspace_read",
   "workspace_grep",
+  "run_shell",
   "load_user_skill",
 ] as const satisfies readonly ToolName[];
 

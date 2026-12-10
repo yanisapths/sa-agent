@@ -146,6 +146,29 @@ function fromArgs(action: ActionRequest): InterruptView {
     };
   }
 
+  if (name === "run_shell") {
+    const commands = Array.isArray(args.commands)
+      ? args.commands
+          .map((cmd) => (typeof cmd === "string" ? cmd.trim() : ""))
+          .filter(Boolean)
+      : [];
+    const cwd = asString(args.cwd) || ".";
+    return {
+      bluf: `Approve running ${commands.length || "these"} shell command(s) in the project?`,
+      willDo: [
+        `Execute in the attached project folder (cwd: ${cwd}).`,
+      ],
+      detail:
+        commands.length > 0
+          ? {
+              label: "Commands",
+              text: commands.map((cmd) => `$ ${clip(cmd, 400)}`).join("\n"),
+              mono: true,
+            }
+          : undefined,
+    };
+  }
+
   if (name === "record_decision") {
     const title = asString(args.title) || "Untitled decision";
     const body = [

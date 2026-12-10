@@ -5,6 +5,7 @@ import { jiraTools } from "./jira";
 import { webTools } from "./web";
 import { writeFilesTools } from "./write-files";
 import { workspaceTools } from "./workspace";
+import { shellTools } from "./shell";
 import { userSkillTools } from "./user-skill";
 import type { AnyCatalogTool, ToolSurface } from "./types";
 
@@ -19,6 +20,7 @@ export const TOOL_CATALOG = [
   ...webTools,
   ...writeFilesTools,
   ...workspaceTools,
+  ...shellTools,
   ...userSkillTools,
 ] as const;
 

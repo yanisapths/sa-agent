@@ -147,7 +147,8 @@ export function defineChatAgent(spec: AgentSpec) {
     systemPrompt: spec.systemPrompt,
     tools: resolveTools(spec.tools ?? []),
     checkpointer: spec.session === false ? undefined : CHAT_SESSION,
-    middleware: guardrailsForModel(model),
+    // Chat has no createDeepAgent interruptOn; gate run_sql / run_shell here.
+    middleware: guardrailsForModel(model, { interruptOn: AGENT_INTERRUPT_ON }),
   }).withConfig({
     recursionLimit: config.agent.chatRecursionLimit,
   });

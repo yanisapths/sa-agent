@@ -47,4 +47,22 @@ describe("interruptView", () => {
     expect(view.bluf).toBe("Approve running this read-only SQL?");
     expect(view.detail?.text).toContain("SELECT 1");
   });
+
+  test("run_shell shows commands for approval", () => {
+    const view = interruptView(
+      action({
+        name: "run_shell",
+        args: {
+          commands: ["npm test"],
+          cwd: "frontend",
+        },
+      }),
+    );
+    expect(view.bluf).toBe(
+      "Approve running 1 shell command(s) in the project?",
+    );
+    expect(view.willDo[0]).toContain("cwd: frontend");
+    expect(view.detail?.text).toContain("$ npm test");
+    expect(view.detail?.mono).toBe(true);
+  });
 });

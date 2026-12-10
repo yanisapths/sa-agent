@@ -36,4 +36,5 @@ export const AGENT_INTERRUPT_ON: Record<string, boolean | InterruptOnConfig> = {
   write_file: gated(),
   edit_file: gated(),
   run_sql: gated(),
+  run_shell: gated(),
 };

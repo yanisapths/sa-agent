@@ -234,10 +234,14 @@ export function guardrailMiddleware(
 /** Live agents: reuse the chat model when it is already constructed. */
 export function guardrailsForModel(
   model: string | BaseChatModel,
+  options?: { interruptOn?: GuardrailInterruptOn },
 ): AnyAgentMiddleware[] {
   const safetyModel: SafetyModel =
     typeof model === "string" ? () => asChatModel(model) : model;
-  return guardrailMiddleware({ safetyModel });
+  return guardrailMiddleware({
+    safetyModel,
+    interruptOn: options?.interruptOn,
+  });
 }
 
 export { BLOCKED_INPUT, BLOCKED_OUTPUT, DEFAULT_BANNED };
