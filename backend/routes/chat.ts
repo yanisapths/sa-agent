@@ -15,6 +15,15 @@ import {
   parseChatStyle,
   type ChatStyle,
 } from "../agents/skill";
+import {
+  ensureDefaultChatAgent,
+  listAssignedSkills,
+  resolveAssignedSkill,
+} from "../internal/agent/service";
+import {
+  skillCatalogNote,
+  skillDirective,
+} from "../internal/skill/runtime";
 import { config } from "../config";
 import { chatModels } from "../internal/gateway/models";
 import {
@@ -331,6 +340,19 @@ function requestedStyle(body: Record<string, unknown>): ChatStyle {
   return parsed;
 }
 
+/** Slash-selected skill name or id. Empty means catalog-only auto-detect. */
+function requestedSkill(body: Record<string, unknown>): string | undefined {
+  const raw = body.skill;
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  return raw.trim();
+}
+
+function requestedAgentId(body: Record<string, unknown>): string | undefined {
+  const raw = body.agentId;
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  return raw.trim();
+}
+
 /**
  * Phrased to reinforce the router contract in `agents/prompt.ts` — "task()
  * exactly one specialist" — rather than argue with it, so the only thing left
@@ -615,12 +637,35 @@ async function chatHandler(
     );
     const parked = await parkPvtCases(csvs);
     const seededFiles = { ...parked.files, ...vaultParked.files };
+
+    let assignedSkills: Awaited<ReturnType<typeof listAssignedSkills>> = [];
+    let selectedSkill: Awaited<ReturnType<typeof resolveAssignedSkill>> | undefined;
+    const skillRef = requestedSkill(body);
+    try {
+      const defaultAgent = await ensureDefaultChatAgent(req.userId);
+      const agentId = requestedAgentId(body) ?? defaultAgent.id;
+      assignedSkills = await listAssignedSkills(req.userId, agentId);
+      if (skillRef) {
+        selectedSkill = await resolveAssignedSkill(req.userId, agentId, skillRef);
+      }
+    } catch (err) {
+      // Skills tables may not be migrated yet; only fail hard when the human
+      // explicitly asked for a skill.
+      if (skillRef) throw err;
+      if (!(err instanceof HttpError && err.status === 503)) throw err;
+      assignedSkills = [];
+    }
+    const catalogNote = selectedSkill
+      ? undefined
+      : skillCatalogNote(assignedSkills);
+
     kind = selectAgentKind({
       threadId,
       message,
       phase,
       hasPvtCases: csvs.length > 0 || Object.keys(parked.files).length > 0,
       hasWorkspace: Boolean(workspace),
+      hasSkill: Boolean(selectedSkill),
     });
     const content = toContentBlocks(message, otherFiles, [
       ...mentioned.notes,
@@ -630,6 +675,8 @@ async function chatHandler(
         ? [workspaceDirective(workspace.name, workspace.path)]
         : []),
       ...(kind === "deep" && phase ? [phaseDirective(phase)] : []),
+      ...(selectedSkill ? [skillDirective(selectedSkill)] : []),
+      ...(catalogNote ? [catalogNote] : []),
     ]);
 
     if (overPromptTokenLimit(content)) {
@@ -676,6 +723,7 @@ async function chatHandler(
       workspaceId: workspace?.id,
       vaultMount: vaultParked.mount,
       product,
+      assignedSkills,
       connectionKinds: connections.map((conn) => conn.kind),
       startedAt,
       executionMs: 0,

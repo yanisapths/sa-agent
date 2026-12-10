@@ -766,6 +766,8 @@ export const useChat = () => {
     model,
     phase,
     style,
+    skill,
+    agentId,
     workspaceId,
     browserFolder = false,
     onSettled,
@@ -776,6 +778,8 @@ export const useChat = () => {
     model?: string | null;
     phase?: string;
     style?: string;
+    skill?: string;
+    agentId?: string;
     workspaceId?: string;
     /** The attached folder lives on this computer and is served from this tab. */
     browserFolder?: boolean;
@@ -838,6 +842,8 @@ export const useChat = () => {
       if (model) formData.append("model", model);
       if (phase) formData.append("phase", phase);
       formData.append("style", style ?? "caveman");
+      if (skill) formData.append("skill", skill);
+      if (agentId) formData.append("agentId", agentId);
       if (workspaceId) formData.append("workspaceId", workspaceId);
       formData.append("productId", activeId);
 

@@ -6,11 +6,11 @@ export interface SlashCommand {
   chipLabel: string;
   /**
    * Prepended to the message so the router reads the intent as prose. Empty for
-   * phase and style commands, which travel as structured fields instead.
+   * phase, style, and skill commands, which travel as structured fields instead.
    */
   promptPrefix: string;
   /** Drives the icon and the mutual-exclusion rule below. */
-  kind: "mcp" | "phase" | "style";
+  kind: "mcp" | "phase" | "style" | "skill";
   /**
    * The backend specialist to pin for this turn — one of the `owner` names in
    * `backend/agents/harness.ts`. Sent as the `phase` field on `/chat`, which
@@ -22,6 +22,8 @@ export interface SlashCommand {
    * chips stick across sends until dismissed.
    */
   style?: string;
+  /** User skill name — sent as the `skill` field on `/chat`. */
+  skill?: string;
 }
 
 export const CAVEMAN_COMMAND: SlashCommand = {
@@ -36,18 +38,19 @@ export const CAVEMAN_COMMAND: SlashCommand = {
 };
 
 /**
- * Slash commands come in three kinds.
+ * Slash commands come in four kinds.
  *
- * `/jira` is an MCP command: it rewrites the message so the agent knows to read
- * a ticket. The phase commands name which specialist runs, deterministically,
- * instead of leaving it to the router. `/caveman` is the default sticky style:
- * it does not rewrite the text, starts on, and survives across sends until the
- * chip is dismissed.
+ * `/jira` and `/jira-create` are MCP commands: they rewrite the message so the
+ * agent knows to read or create a ticket. The phase commands name which
+ * specialist runs, deterministically, instead of leaving it to the router.
+ * `/caveman` is the default sticky style: it does not rewrite the text, starts
+ * on, and survives across sends until the chip is dismissed. Skill commands
+ * pin a built-in or user-uploaded skill for the turn.
  *
  * The `sa-` prefix is the feature loop; `pvt-` is the separate Production
  * Verification Test prep track. They are not phases of one another.
  */
-export const SLASH_COMMANDS: SlashCommand[] = [
+export const BUILTIN_SLASH_COMMANDS: SlashCommand[] = [
   {
     token: "/jira",
     aliases: ["/mcp", "/story"],
@@ -55,6 +58,15 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     description: "Read a user story by ticket key",
     chipLabel: "Jira",
     promptPrefix: "Read user story",
+    kind: "mcp",
+  },
+  {
+    token: "/jira-create",
+    aliases: ["/create-jira", "/jira-new"],
+    label: "Create Jira",
+    description: "Create a Jira ticket (project key + summary)",
+    chipLabel: "Create Jira",
+    promptPrefix: "Create a Jira ticket",
     kind: "mcp",
   },
   CAVEMAN_COMMAND,
@@ -140,6 +152,49 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   },
 ];
 
+/** @deprecated Use BUILTIN_SLASH_COMMANDS + skillCommands; kept for callers. */
+export const SLASH_COMMANDS = BUILTIN_SLASH_COMMANDS;
+
+export function skillToSlashCommand(skill: {
+  name: string;
+  description: string;
+  aliases?: readonly string[];
+  label?: string;
+  chipLabel?: string;
+}): SlashCommand {
+  return {
+    token: `/${skill.name}`,
+    aliases: [...(skill.aliases ?? [])],
+    label: skill.label ?? skill.name,
+    description: skill.description,
+    chipLabel: skill.chipLabel ?? skill.label ?? skill.name,
+    promptPrefix: "",
+    kind: "skill",
+    skill: skill.name,
+  };
+}
+
+/** Merge skill slash commands; first entry for a token wins. */
+export function mergeSkillSlashCommands(
+  base: readonly SlashCommand[],
+  extras: readonly SlashCommand[],
+): SlashCommand[] {
+  const seen = new Set(
+    base.filter((command) => command.kind === "skill").map((command) => command.token),
+  );
+  const merged = [...base];
+  for (const command of extras) {
+    if (command.kind !== "skill") {
+      merged.push(command);
+      continue;
+    }
+    if (seen.has(command.token)) continue;
+    seen.add(command.token);
+    merged.push(command);
+  }
+  return merged;
+}
+
 const SLASH_TOKEN_AT_END = /(?:^|\s)\/([^\s]*)\s?$/;
 
 export function matchSlashQuery(value: string): string | null {
@@ -153,11 +208,14 @@ export function consumeSlashToken(value: string): string {
   );
 }
 
-export function findSlashCommand(token: string): SlashCommand | undefined {
+export function findSlashCommand(
+  token: string,
+  catalog: readonly SlashCommand[] = BUILTIN_SLASH_COMMANDS,
+): SlashCommand | undefined {
   const normalized = token.startsWith("/")
     ? token.toLowerCase()
     : `/${token.toLowerCase()}`;
-  return SLASH_COMMANDS.find(
+  return catalog.find(
     (command) =>
       command.token === normalized || command.aliases.includes(normalized),
   );
@@ -169,6 +227,10 @@ export function isPhaseCommand(command: SlashCommand): boolean {
 
 export function isStyleCommand(command: SlashCommand): boolean {
   return command.kind === "style";
+}
+
+export function isSkillCommand(command: SlashCommand): boolean {
+  return command.kind === "skill";
 }
 
 /** The phase to send with the turn, or `undefined` to let the router decide. */
@@ -185,11 +247,21 @@ export function selectedStyle(
   return commands.find(isStyleCommand)?.style === "caveman" ? "caveman" : "off";
 }
 
+export function selectedSkill(
+  commands: readonly SlashCommand[],
+): string | undefined {
+  return commands.find(isSkillCommand)?.skill;
+}
+
+export function isMcpCommand(command: SlashCommand): boolean {
+  return command.kind === "mcp";
+}
+
 /**
  * A phase replaces any phase already picked — a turn runs exactly one
- * specialist, so two phase chips could not both be honoured. Style chips
- * likewise replace each other. `/jira` is orthogonal and coexists with
- * whichever phase or style is active.
+ * specialist, so two phase chips could not both be honoured. Style, skill, and
+ * MCP chips likewise replace each other (read vs create Jira). An MCP chip
+ * coexists with whichever phase, style, or skill is active.
  */
 export function withSlashCommand(
   commands: readonly SlashCommand[],
@@ -200,28 +272,35 @@ export function withSlashCommand(
     ? commands.filter((item) => !isPhaseCommand(item))
     : isStyleCommand(next)
       ? commands.filter((item) => !isStyleCommand(item))
-      : [...commands];
+      : isSkillCommand(next)
+        ? commands.filter((item) => !isSkillCommand(item))
+        : isMcpCommand(next)
+          ? commands.filter((item) => !isMcpCommand(item))
+          : [...commands];
   return [...kept, next];
 }
 
 export function filterSlashCommands(
   query: string,
   activeTokens: readonly string[],
+  catalog: readonly SlashCommand[] = BUILTIN_SLASH_COMMANDS,
 ): SlashCommand[] {
   const q = query.toLowerCase();
-  return SLASH_COMMANDS.filter((command) => {
-    if (activeTokens.includes(command.token)) return false;
-    const haystack = [
-      command.token,
-      ...command.aliases,
-      command.label,
-      command.description,
-      command.chipLabel,
-    ]
-      .join(" ")
-      .toLowerCase();
-    return haystack.includes(q) || command.token.slice(1).startsWith(q);
-  }).slice(0, 11);
+  return catalog
+    .filter((command) => {
+      if (activeTokens.includes(command.token)) return false;
+      const haystack = [
+        command.token,
+        ...command.aliases,
+        command.label,
+        command.description,
+        command.chipLabel,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q) || command.token.slice(1).startsWith(q);
+    })
+    .slice(0, 11);
 }
 
 export function composeSlashMessage(
@@ -233,7 +312,7 @@ export function composeSlashMessage(
 
   let message = trimmed;
   for (const command of commands) {
-    /** Phase and style commands travel as a field and must not touch the text. */
+    /** Phase, style, and skill commands travel as a field and must not touch the text. */
     if (!command.promptPrefix) continue;
     if (message.toLowerCase().includes(command.promptPrefix.toLowerCase())) {
       continue;

@@ -78,7 +78,7 @@ internal/               artifact normalisation, errors, vault, artifactStore, wo
 | System model | `query_system_model`, `simulate_impact`, `search_decisions`         | Last `build_system_model` |
 | Knowledge   | `search_docs`, `get_doc_page`                                        | Live Confluence MCP  |
 | Schema docs | `search_schema_docs`                                                 | Last DDL ingest      |
-| Jira MCP    | `get_jira_ticket`, `read_jira_user_story`                            | Only on explicit ask |
+| Jira MCP    | `get_jira_ticket`, `read_jira_user_story`, `search_jira`, `create_jira_ticket` | Only on explicit ask |
 | Project folder | `ls` / `read_file` / `glob` / `grep` on the attached root; also `workspace_*` | Attached local path |
 | Skills      | `resources/skills/*/SKILL.md`                                        | On demand            |
 | Memory      | `resources/AGENTS.md`                                                | Every turn           |
@@ -234,8 +234,8 @@ the width has to match the existing Chroma collections; switching would mean
 re-ingesting.
 
 Jira MCP is optional. The agent calls it **only** when the user explicitly asks
-for a ticket or user story (`get ticket PROJ-123`, `read user story PROJ-456`).
-Configure one of:
+for a ticket or user story (`get ticket PROJ-123`, `read user story PROJ-456`),
+or to create one (`create a task in PROJ`). Configure one of:
 
 - Remote MCP: set `JIRA_MCP_URL` only when you have a token (`JIRA_MCP_TOKEN`).
   Do not leave this pointed at `https://mcp.atlassian.com/...` without OAuth —
@@ -287,10 +287,11 @@ description as a trigger.
 
 ## Jira MCP
 
-`get_jira_ticket` and `read_jira_user_story` call Jira REST (`jira-api.ts`)
-from the same catalog used by the stdio MCP server. They must only be called
-when the user explicitly asks for a ticket or user story. The `jira` skill is
-the trigger for that path.
+`get_jira_ticket`, `read_jira_user_story`, `search_jira`, and
+`create_jira_ticket` call Jira REST (`jira-api.ts`) from the same catalog used
+by the stdio MCP server. They must only be called when the user explicitly asks
+for a ticket, user story, search, or create. The `jira` skill is the trigger
+for that path.
 
 ```bash
 bun run mcp:jira

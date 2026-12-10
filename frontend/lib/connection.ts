@@ -13,7 +13,7 @@ export type ConnectionSources = Partial<Record<ConnectionKind, ConnectionSource>
 export type PostgresConnection = {
   kind: "postgres";
   url: string;
-  schema?: string;
+  schema: string;
 };
 
 export type ConfluenceConnection = {

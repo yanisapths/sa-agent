@@ -18,7 +18,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const isChat = pathname === "/";
   const isVault = pathname.startsWith("/vault");
   const isArtifacts = pathname.startsWith("/artifacts");
+  const isPlugins = pathname.startsWith("/plugins");
   const isWorkflow = pathname.startsWith("/workflow");
+  const showPage = isVault || isArtifacts || isPlugins || isWorkflow;
   const [keepChat, setKeepChat] = useState(isChat);
   if (isChat && !keepChat) {
     setKeepChat(true);
@@ -43,9 +45,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               <ChatInterface />
             </div>
           )}
-          {isVault || isArtifacts || isWorkflow ? (
-            <div className="h-full">{children}</div>
-          ) : null}
+          {showPage ? <div className="h-full">{children}</div> : null}
         </div>
       </main>
     </div>

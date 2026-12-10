@@ -378,6 +378,79 @@ export function formatUserStory(issue: JiraIssue): string {
   ].join("\n");
 }
 
+export type CreateJiraIssueInput = {
+  projectKey: string;
+  summary: string;
+  description?: string;
+  issueType?: string;
+  labels?: string[];
+  priority?: string;
+  /** Cloud: accountId. Server/DC: username. */
+  assignee?: string;
+};
+
+function assigneeField(
+  target: JiraTarget,
+  assignee: string,
+): { accountId: string } | { name: string } {
+  // Cloud Basic auth uses accountId; Server/DC PATs still use username.
+  if (target.username) return { accountId: assignee };
+  return { name: assignee };
+}
+
+/**
+ * Create a Jira issue via REST. Returns a short confirmation with key and URL.
+ */
+export async function createIssue(
+  target: JiraTarget,
+  input: CreateJiraIssueInput,
+): Promise<string> {
+  const projectKey = input.projectKey.trim().toUpperCase();
+  const summary = input.summary.trim();
+  if (!projectKey) throw new Error("project_key is required");
+  if (!summary) throw new Error("summary is required");
+
+  const issueType = (input.issueType?.trim() || "Task").trim();
+  const fields: Record<string, unknown> = {
+    project: { key: projectKey },
+    summary,
+    issuetype: { name: issueType },
+  };
+
+  const description = input.description?.trim();
+  if (description) fields.description = description;
+
+  const labels = (input.labels ?? [])
+    .map((label) => label.trim())
+    .filter(Boolean);
+  if (labels.length > 0) fields.labels = labels;
+
+  const priority = input.priority?.trim();
+  if (priority) fields.priority = { name: priority };
+
+  const assignee = input.assignee?.trim();
+  if (assignee) fields.assignee = assigneeField(target, assignee);
+
+  const created = (await requestJson(target, `${requiredUrl(target)}/rest/api/2/issue`, {
+    method: "POST",
+    body: { fields },
+  })) as { key?: string; id?: string; self?: string };
+
+  const key = created.key?.trim();
+  if (!key) {
+    throw new Error(
+      `Jira create returned no issue key: ${JSON.stringify(created).slice(0, 200)}`,
+    );
+  }
+
+  const browse = `${requiredUrl(target)}/browse/${encodeURIComponent(key)}`;
+  return [
+    `Created ${key} [${issueType}] in ${projectKey}`,
+    `Summary: ${summary}`,
+    `URL: ${browse}`,
+  ].join("\n");
+}
+
 /** Connection test: who the token authenticates as. */
 export async function testJira(target: JiraTarget): Promise<string> {
   const me = (await requestJson(target, `${requiredUrl(target)}/rest/api/2/myself`)) as JiraUser;

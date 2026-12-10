@@ -80,6 +80,8 @@ export function ChatInterface() {
     mentions: string[],
     phase?: string,
     style?: string,
+    skill?: string,
+    agentId?: string,
   ) => {
     if ((!text.trim() && attachments.length === 0) || isLoading) return;
     if (providerStatus !== "ready") {
@@ -93,6 +95,8 @@ export function ChatInterface() {
       model,
       phase,
       style,
+      skill,
+      agentId,
       workspaceId: attached?.id,
       browserFolder: attached?.source === "browser",
       onSettled: refreshQuota,

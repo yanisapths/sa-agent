@@ -65,6 +65,7 @@ const JIRA = [
   "get_jira_ticket",
   "read_jira_user_story",
   "search_jira",
+  "create_jira_ticket",
 ] as const satisfies readonly ToolName[];
 
 /**
@@ -119,6 +120,7 @@ export const PHASE: Record<Phase, PhaseContract> = {
     tools: [...SCHEMA, ...INDEX, ...JIRA, ...MODEL_READ, "build_system_model", ...WRITE, ...WORKSPACE_READ],
     skills: [
       "/resources/skills/system-analyst/",
+      "/resources/skills/system-impact-analysis/",
       "/resources/skills/system-model/",
       "/resources/skills/jira/",
     ],
@@ -134,6 +136,7 @@ export const PHASE: Record<Phase, PhaseContract> = {
     skills: [
       "/resources/skills/planning/",
       "/resources/skills/solution-architect/",
+      "/resources/skills/system-impact-analysis/",
       "/resources/skills/system-model/",
       "/resources/skills/backend-code-review/",
     ],
@@ -292,6 +295,7 @@ export const ORCHESTRATOR_TOOLS = [
   "workspace_ls",
   "workspace_read",
   "workspace_grep",
+  "load_user_skill",
 ] as const satisfies readonly ToolName[];
 
 /** The ceiling above, minus what this product cannot back. */

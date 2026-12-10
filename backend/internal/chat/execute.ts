@@ -43,6 +43,8 @@ import { capabilitiesOf } from "../product/capabilities";
 import { withConnections } from "../product/connections";
 import { withProduct } from "../product/runtime";
 import type { ResolvedProduct } from "../product/types";
+import { withAssignedSkills } from "../skill/runtime";
+import type { Skill } from "../skill/types";
 
 export interface AgentRunConfig {
   threadId: string;
@@ -58,6 +60,8 @@ export interface AgentRunConfig {
   vaultMount?: VaultMount;
   /** The active product. Public metadata and env-var names only. */
   product: ResolvedProduct;
+  /** User skills assigned to the chat agent for this turn (secret-free prompts). */
+  assignedSkills?: readonly Skill[];
   collector: UsageCollector;
   startedAt: number;
   /** LangSmith root span for this user-visible turn. */
@@ -178,8 +182,10 @@ function withMounts<T>(
     withLlmSession(run.threadId, () =>
       withProduct(run.product, () =>
         withConnections(connections, () =>
-          withWorkspaceRoot(run.workspaceRoot, () =>
-            withFolderBridge(bridge, () => withVaultMount(run.vaultMount, fn)),
+          withAssignedSkills(run.assignedSkills, () =>
+            withWorkspaceRoot(run.workspaceRoot, () =>
+              withFolderBridge(bridge, () => withVaultMount(run.vaultMount, fn)),
+            ),
           ),
         ),
       ),

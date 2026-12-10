@@ -5,6 +5,7 @@ import type { AgentKind } from "../../agents/route";
 import { type ChatStyle } from "../../agents/skill";
 import type { ResolvedProduct } from "../product/types";
 import type { ConnectionKind } from "../../contract/connection";
+import type { Skill } from "../skill/types";
 
 /** How long a paused HITL turn keeps its vault/workspace mounts. */
 const CONTEXT_TTL_MS = 30 * 60 * 1000;
@@ -24,6 +25,8 @@ export interface ChatRunContext {
    * Browser connections are deliberately absent; resume must resend them.
    */
   product: ResolvedProduct;
+  /** Assigned user skills for load_user_skill / catalog (recomputed on resume). */
+  assignedSkills?: readonly Skill[];
   /** Which connector kinds the browser sent. Kinds only, never values. */
   connectionKinds: ConnectionKind[];
   /** Wall clock when the human first sent the message — artifact persist cutoff. */

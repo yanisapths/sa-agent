@@ -7,6 +7,8 @@ export interface RouteInput {
   hasPvtCases?: boolean;
   /** Attached local product folder — filesystem tools live on the Deep Agent. */
   hasWorkspace?: boolean;
+  /** Slash-selected or pinned skill — needs Deep Agent tools (workspace, writes). */
+  hasSkill?: boolean;
 }
 
 /**
@@ -33,6 +35,7 @@ const DEEP_INTENT = [
   /\b(implement|refactor|write (the )?code|code (this|the)|generate (the )?sql scripts)\b/i,
   /\b(write|draft|produce)\s+(a |the )?(spec|plan|discuss(ion)? artifact)\b/i,
   /\b(solution architecture|execute checklist|pvt window)\b/i,
+  /\b(system[- ]impact[- ]analysis|impact analysis|analyze (requirement )?impact|วิเคราะห์(ผลกระทบ| impact))\b/i,
 ];
 
 export function isCasualMessage(message: string): boolean {
@@ -64,6 +67,7 @@ export function lastAgentKind(threadId: string): AgentKind | undefined {
 function classify(input: RouteInput): AgentKind {
   if (input.phase) return "deep";
   if (input.hasPvtCases) return "deep";
+  if (input.hasSkill) return "deep";
   if (wantsDeepAgent(input.message)) return "deep";
   if (isCasualMessage(input.message)) return "plain";
   if (input.hasWorkspace) return "deep";

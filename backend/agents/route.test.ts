@@ -3,7 +3,12 @@ import { selectAgentKind } from "./route";
 
 function kind(
   message: string,
-  extra: { hasWorkspace?: boolean; phase?: string; hasPvtCases?: boolean } = {},
+  extra: {
+    hasWorkspace?: boolean;
+    phase?: string;
+    hasPvtCases?: boolean;
+    hasSkill?: boolean;
+  } = {},
 ) {
   return selectAgentKind({
     threadId: `route-test-${crypto.randomUUID()}`,
@@ -37,5 +42,10 @@ describe("selectAgentKind", () => {
 
   test("explicit phase wins", () => {
     expect(kind("hi", { phase: "execute" })).toBe("deep");
+  });
+
+  test("slash-selected skill uses the Deep Agent", () => {
+    expect(kind("analyze this BRD", { hasSkill: true })).toBe("deep");
+    expect(kind("hi", { hasSkill: true })).toBe("deep");
   });
 });

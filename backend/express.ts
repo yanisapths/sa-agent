@@ -14,6 +14,12 @@ import { workspaces } from "./routes/workspaces";
 import { products } from "./routes/products";
 import { sounds } from "./routes/sounds";
 import { auth } from "./routes/auth";
+import { skills } from "./routes/skills";
+import { connectors } from "./routes/connectors";
+import { agents } from "./routes/agents";
+import { detectSkillsHandler } from "./routes/chat/detect-skills";
+import { requireAuth } from "./middleware/requireAuth";
+import { rateLimit } from "./middleware/rateLimit";
 
 const app = express();
 app.disable("x-powered-by");
@@ -32,12 +38,16 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/chat", chat);
+app.post("/v1/chat/detect-skills", requireAuth, rateLimit, detectSkillsHandler);
 app.use("/v1/chats", chats);
 app.use("/v1/gateway", gateway);
 app.use("/v1/vault", vault);
 app.use("/v1/artifacts", artifacts);
 app.use("/v1/workspaces", workspaces);
 app.use("/v1/products", products);
+app.use("/v1/skills", skills);
+app.use("/v1/connectors", connectors);
+app.use("/v1/agents", agents);
 app.use("/v1/sounds", sounds);
 app.use("/v1/auth", auth);
 app.use(errorHandler);

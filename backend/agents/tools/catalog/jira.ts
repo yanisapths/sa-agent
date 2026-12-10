@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  createIssue,
   defaultJiraTarget,
   fetchIssue,
   formatTicket,
@@ -115,6 +116,56 @@ async function loadSearch(query: string, limit: number): Promise<string> {
   return notConfigured();
 }
 
+async function loadCreate(args: {
+  project_key: string;
+  summary: string;
+  description?: string;
+  issue_type?: string;
+  labels?: string[];
+  priority?: string;
+  assignee?: string;
+}): Promise<string> {
+  const target = restTarget();
+  if (target) {
+    return orToolError("Jira", () =>
+      createIssue(target, {
+        projectKey: args.project_key,
+        summary: args.summary,
+        description: args.description,
+        issueType: args.issue_type,
+        labels: args.labels,
+        priority: args.priority,
+        assignee: args.assignee,
+      }),
+    );
+  }
+  if (remoteMcpAllowed()) {
+    return orToolError("Jira MCP", () =>
+      viaRemoteMcp(
+        [
+          "create_jira_ticket",
+          "create_ticket",
+          "createJiraIssue",
+          "jira_create_issue",
+          "create_issue",
+        ],
+        {
+          project_key: args.project_key,
+          projectKey: args.project_key,
+          summary: args.summary,
+          description: args.description,
+          issue_type: args.issue_type,
+          issueTypeName: args.issue_type,
+          labels: args.labels,
+          priority: args.priority,
+          assignee: args.assignee,
+        },
+      ),
+    );
+  }
+  return notConfigured();
+}
+
 export const jiraTools = [
   defineTool({
     name: "get_jira_ticket",
@@ -169,5 +220,45 @@ export const jiraTools = [
     }),
     surfaces: JIRA,
     invoke: ({ query, limit }) => loadSearch(query, limit),
+  }),
+  defineTool({
+    name: "create_jira_ticket",
+    mcpName: "create_ticket",
+    description:
+      "Create a Jira issue (Task, Story, Bug, etc.). " +
+      "ONLY call this when the user explicitly asks to create, open, or file a Jira ticket " +
+      "(e.g. 'create a Jira task in PROJ', 'file a bug for this'). " +
+      "Ask for project key and summary if missing. Do not create tickets unprompted. " +
+      "Do not use for schema, API design, SQL, or architecture work.",
+    schema: z.object({
+      project_key: z
+        .string()
+        .describe("Jira project key, e.g. PROJ"),
+      summary: z.string().describe("Issue summary / title"),
+      description: z
+        .string()
+        .optional()
+        .describe("Issue description body (plain text)"),
+      issue_type: z
+        .string()
+        .optional()
+        .describe("Issue type name, e.g. Task, Story, Bug. Defaults to Task"),
+      labels: z
+        .array(z.string())
+        .optional()
+        .describe("Optional labels to attach"),
+      priority: z
+        .string()
+        .optional()
+        .describe("Optional priority name, e.g. High, Medium"),
+      assignee: z
+        .string()
+        .optional()
+        .describe(
+          "Optional assignee: Cloud accountId, or Server/DC username",
+        ),
+    }),
+    surfaces: JIRA,
+    invoke: (args) => loadCreate(args),
   }),
 ] as const;

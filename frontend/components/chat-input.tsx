@@ -25,14 +25,18 @@ import {
 import Image from "next/image";
 import {
   type SlashCommand,
+  BUILTIN_SLASH_COMMANDS,
   CAVEMAN_COMMAND,
   composeSlashMessage,
   consumeSlashToken,
   filterSlashCommands,
   findSlashCommand,
   matchSlashQuery,
+  mergeSkillSlashCommands,
   selectedPhase,
+  selectedSkill,
   selectedStyle,
+  skillToSlashCommand,
   withSlashCommand,
 } from "./slash-commands";
 import { ModelPicker } from "./model-picker";
@@ -41,6 +45,20 @@ import { useChatMentions } from "@/features/artifacts/useChatMentions";
 import { AddFolderDialog } from "@/features/workspace/AddFolderDialog";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { workspaceLocation } from "@/features/workspace/types";
+import { agentService } from "@/features/agents/service";
+import { BUILTIN_SKILLS } from "@/features/skills/builtin";
+import { skillService } from "@/features/skills/service";
+import { type SkillMatch } from "@/features/skills/types";
+
+const BUILTIN_SKILL_SLASH_COMMANDS = BUILTIN_SKILLS.map((skill) =>
+  skillToSlashCommand({
+    name: skill.name,
+    description: skill.description,
+    aliases: skill.aliases,
+    label: skill.label,
+    chipLabel: skill.chipLabel,
+  }),
+);
 
 export interface Attachment {
   id: string;
@@ -63,6 +81,10 @@ interface ChatInputProps {
     phase?: string,
     /** Sticky reply style. Default caveman; dismiss the chip to refuse. */
     style?: string,
+    /** User skill name from a `/skill-name` command. */
+    skill?: string,
+    /** Default chat agent id (skills are assigned here). */
+    agentId?: string,
   ) => void;
   isLoading?: boolean;
   placeholder?: string;
@@ -90,7 +112,7 @@ const ONBOARDING_HINTS = [
   "Search the live docs for an endpoint or flow…",
   "Describe the SQL you need against the live schema…",
   "Ask for API specs for a feature or service…",
-  "Type /jira plus a ticket key to load a user story…",
+  "Type /jira or /jira-create for Atlassian…",
   "Type / to pin Discuss, Plan, Execute, or PVT…",
 ];
 
@@ -133,6 +155,11 @@ export function ChatInput({
     caveman ? [CAVEMAN_COMMAND] : [],
   );
   const slashCommandsRef = useRef(slashCommands);
+  const [slashCatalog, setSlashCatalog] = useState<SlashCommand[]>(() =>
+    mergeSkillSlashCommands(BUILTIN_SLASH_COMMANDS, BUILTIN_SKILL_SLASH_COMMANDS),
+  );
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const [detectMatch, setDetectMatch] = useState<SkillMatch | null>(null);
   const [pickedMentions, setPickedMentions] = useState<string[]>([]);
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const [addFolderOpen, setAddFolderOpen] = useState(false);
@@ -146,7 +173,79 @@ export function ChatInput({
       : filterSlashCommands(
           slashQuery,
           slashCommands.map((command) => command.token),
+          slashCatalog,
         );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const agent = await agentService.getDefault();
+        if (cancelled) return;
+        setAgentId(agent.id);
+        const [assigned, listed] = await Promise.all([
+          agentService.listSkills(agent.id),
+          skillService.list({ limit: 100 }),
+        ]);
+        if (cancelled) return;
+        const byId = new Map(listed.data.map((skill) => [skill.id, skill]));
+        const assignedCommands = assigned.map((row) => {
+          const skill = byId.get(row.skillId);
+          return skillToSlashCommand({
+            name: row.skillName,
+            description: skill?.description ?? `Use the /${row.skillName} skill`,
+          });
+        });
+        const listedBuiltinCommands = listed.data
+          .filter((skill) => skill.builtin)
+          .map((skill) =>
+            skillToSlashCommand({
+              name: skill.name,
+              description: skill.description,
+            }),
+          );
+        setSlashCatalog(
+          mergeSkillSlashCommands(
+            mergeSkillSlashCommands(
+              mergeSkillSlashCommands(BUILTIN_SLASH_COMMANDS, BUILTIN_SKILL_SLASH_COMMANDS),
+              listedBuiltinCommands,
+            ),
+            assignedCommands,
+          ),
+        );
+      } catch {
+        if (!cancelled) {
+          setSlashCatalog(
+            mergeSkillSlashCommands(BUILTIN_SLASH_COMMANDS, BUILTIN_SKILL_SLASH_COMMANDS),
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (slashQuery !== null || !agentId || !value.trim()) {
+      setDetectMatch(null);
+      return;
+    }
+    if (slashCommands.some((command) => command.kind === "skill")) {
+      setDetectMatch(null);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      void skillService
+        .detect({ message: value, agentId, topK: 1 })
+        .then((matches) => {
+          const top = matches[0];
+          setDetectMatch(top && top.score >= 0.45 ? top : null);
+        })
+        .catch(() => setDetectMatch(null));
+    }, 350);
+    return () => window.clearTimeout(handle);
+  }, [value, agentId, slashQuery, slashCommands]);
   const mentionMatch = slashQuery !== null ? null : value.match(/@([^\s]*)$/);
   const mentionQuery = mentionMatch ? mentionMatch[1] : null;
   const mentions = useChatMentions(mentionQuery);
@@ -191,7 +290,7 @@ export function ChatInput({
   const handleInputChange = (next: string) => {
     const completed = next.match(/(?:^|\s)\/([A-Za-z][A-Za-z0-9-]*)\s$/);
     if (completed) {
-      const command = findSlashCommand(completed[1]);
+      const command = findSlashCommand(completed[1], slashCatalog);
       if (
         command &&
         !slashCommands.some((item) => item.token === command.token)
@@ -236,11 +335,26 @@ export function ChatInput({
       pickedMentions,
       selectedPhase(slashCommands),
       selectedStyle(slashCommands),
+      selectedSkill(slashCommands),
+      agentId ?? undefined,
     );
     onChange("");
     setAttachments([]);
     updateSlashCommands((prev) => prev.filter((item) => item.kind === "style"));
     setPickedMentions([]);
+    setDetectMatch(null);
+  };
+
+  const acceptDetect = () => {
+    if (!detectMatch) return;
+    const command =
+      findSlashCommand(detectMatch.skillName, slashCatalog) ??
+      skillToSlashCommand({
+        name: detectMatch.skillName,
+        description: detectMatch.reason,
+      });
+    updateSlashCommands((prev) => withSlashCommand(prev, command));
+    setDetectMatch(null);
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -267,15 +381,18 @@ export function ChatInput({
   const hasPills =
     attachments.length > 0 || slashCommands.length > 0 || Boolean(attached);
   const activePhase = slashCommands.find((command) => command.kind === "phase");
-  const hasJira = slashCommands.some((command) => command.token === "/jira");
+  const jiraCommand = slashCommands.find((command) => command.kind === "mcp");
   const rotateOnboarding =
-    !hasMessages && !placeholder && !activePhase && !hasJira;
+    !hasMessages && !placeholder && !activePhase && !jiraCommand;
   const rotatingHint = useRotatingHint(rotateOnboarding);
-  const inputPlaceholder = hasJira
-    ? "Ticket key, e.g. PROJ-123"
-    : activePhase
-      ? `What should ${activePhase.chipLabel} work on?`
-      : (placeholder ?? rotatingHint);
+  const inputPlaceholder =
+    jiraCommand?.token === "/jira-create"
+      ? "Project key + summary, e.g. PROJ Fix login timeout"
+      : jiraCommand?.token === "/jira"
+        ? "Ticket key, e.g. PROJ-123"
+        : activePhase
+          ? `What should ${activePhase.chipLabel} work on?`
+          : (placeholder ?? rotatingHint);
   const showRotatingHint = rotateOnboarding && value.length === 0 && !isLoading;
 
   useLayoutEffect(() => {
@@ -306,6 +423,22 @@ export function ChatInput({
           onSelect={insertSlashCommand}
           hasMessages={hasMessages}
         />
+        {detectMatch && slashQuery === null && mentionOptions.length === 0 ? (
+          <div className="absolute bottom-full left-0 right-0 z-10 mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 shadow-[6px_2px_35px_rgba(0,0,0,0.05)]">
+            <p className="min-w-0 truncate text-sm">
+              Use <span className="font-medium">/{detectMatch.skillName}</span>?
+              <span className="ml-2 text-xs text-muted">{detectMatch.reason}</span>
+            </p>
+            <div className="flex shrink-0 gap-1">
+              <Button type="button" size="sm" variant="ghost" onClick={() => setDetectMatch(null)}>
+                Dismiss
+              </Button>
+              <Button type="button" size="sm" onClick={acceptDetect}>
+                Use skill
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {mentionOptions.length > 0 && (
           <ul
             role="listbox"
