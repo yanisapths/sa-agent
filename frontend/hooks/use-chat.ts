@@ -28,6 +28,7 @@ import {
   readSse,
   type ChatLiveStatus,
   type HitlDecision,
+  type HitlDecideOptions,
   type InterruptPayload,
   type ThoughtStep,
   type UserScore,
@@ -67,6 +68,26 @@ function responseToPart(payload: unknown): UIPart {
     text = JSON.stringify(payload, null, 2);
   }
   return { type: "text", text };
+}
+
+const APPROVE_SESSION_PREFIX = "sa.approveSession.";
+
+function readApproveSession(threadId: string | null): boolean {
+  if (!threadId || typeof sessionStorage === "undefined") return false;
+  try {
+    return sessionStorage.getItem(APPROVE_SESSION_PREFIX + threadId) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeApproveSession(threadId: string | null): void {
+  if (!threadId || typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(APPROVE_SESSION_PREFIX + threadId, "1");
+  } catch {
+    // Private mode or quota should not block the approval itself.
+  }
 }
 
 const THREAD_PRODUCT_CONFLICT = /belongs to another product/i;
@@ -144,6 +165,8 @@ export const useChat = () => {
   const titleRef = useRef<string | undefined>(undefined);
   /** The browser folder the current turn works in; answers its `workspace_request`s. */
   const folderRef = useRef<FolderHandle | null>(null);
+  /** When true, later gated tools in this chat skip the approval prompt. */
+  const approveSessionRef = useRef(false);
 
   const reset = useCallback(
     (nextThreadId: string | null, nextMessages: UIMessage[] = []) => {
@@ -156,6 +179,7 @@ export const useChat = () => {
       phaseRef.current = undefined;
       onSettledRef.current = undefined;
       titleRef.current = undefined;
+      approveSessionRef.current = readApproveSession(nextThreadId);
       setMessages(nextMessages);
       setThreadId(nextThreadId);
       setPinnedPhase(undefined);
@@ -531,6 +555,10 @@ export const useChat = () => {
       if (agentId) formData.append("agentId", agentId);
       if (workspaceId) formData.append("workspaceId", workspaceId);
       formData.append("productId", activeId);
+      if (threadId && readApproveSession(threadId)) {
+        approveSessionRef.current = true;
+      }
+      if (approveSessionRef.current) formData.append("approveSession", "true");
 
       const headers = await withGateway(await authHeaders({ Accept: "text/event-stream" }));
       const res = await authorizedFetch(`${AGENT_API}/chat`, {
@@ -546,6 +574,7 @@ export const useChat = () => {
         // The next message starts a new thread under the active product.
         threadRef.current = null;
         setThreadId(null);
+        approveSessionRef.current = false;
       }
       if (outcome === "done") markFirstMessage();
       if (outcome !== "waiting") onSettled?.();
@@ -575,10 +604,19 @@ export const useChat = () => {
     }
   };
 
-  const approvePlan = async (decisions: HitlDecision[]) => {
+  const approvePlan = async (
+    decisions: HitlDecision[],
+    options?: HitlDecideOptions,
+  ) => {
     const assistantId = assistantIdRef.current;
     const currentThread = threadRef.current ?? threadId;
     if (!assistantId || !currentThread) return;
+    if (options?.approveSession) {
+      approveSessionRef.current = true;
+      writeApproveSession(currentThread);
+    } else if (readApproveSession(currentThread)) {
+      approveSessionRef.current = true;
+    }
     const pending = messages.find((item) => item.id === assistantId)?.interrupt;
     const folder = folderRef.current;
     if (folder && !(await ensureFolderAccess(folder).catch(() => false))) {
@@ -608,7 +646,11 @@ export const useChat = () => {
       const res = await authorizedFetch(`${AGENT_API}/chat/resume`, {
         method: "POST",
         headers: withConnections(headers),
-        body: JSON.stringify({ threadId: currentThread, decisions }),
+        body: JSON.stringify({
+          threadId: currentThread,
+          decisions,
+          ...(approveSessionRef.current ? { approveSession: true } : {}),
+        }),
         signal: abort.signal,
       });
       const conflict = await conflictMessage(res);

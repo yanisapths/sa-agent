@@ -43,6 +43,11 @@ export type HitlDecision =
       editedAction: { name: string; args: Record<string, unknown> };
     };
 
+export type HitlDecideOptions = {
+  /** Approve this request and skip later approval prompts in this chat. */
+  approveSession?: boolean;
+};
+
 export type UserScore = 1 | -1;
 
 export type ChatFeedbackUrls = {

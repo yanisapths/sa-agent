@@ -42,6 +42,50 @@ export interface ChatRunContext {
    * root span. Resume hops must not reuse it.
    */
   claimRoot?: boolean;
+  /**
+   * Human chose "approve all in this session". Later gated tools on this
+   * thread run without another approval prompt.
+   */
+  approveSession?: boolean;
+}
+
+/** How long a thread keeps "approve all in this session". */
+const SESSION_APPROVE_TTL_MS = 12 * 60 * 60 * 1000;
+
+const sessionApprovals = new Map<string, { userId: string | undefined; until: number }>();
+
+function sessionKey(userId: string | undefined, threadId: string): string {
+  return `${userId ?? ""}:${threadId}`;
+}
+
+export function wantsApproveSession(raw: unknown): boolean {
+  return raw === true || raw === "true";
+}
+
+export function rememberSessionApproval(
+  userId: string | undefined,
+  threadId: string,
+): void {
+  if (!threadId) return;
+  sessionApprovals.set(sessionKey(userId, threadId), {
+    userId,
+    until: Date.now() + SESSION_APPROVE_TTL_MS,
+  });
+}
+
+export function hasSessionApproval(
+  userId: string | undefined,
+  threadId: string,
+): boolean {
+  if (!threadId) return false;
+  const key = sessionKey(userId, threadId);
+  const row = sessionApprovals.get(key);
+  if (!row) return false;
+  if (row.until <= Date.now() || row.userId !== userId) {
+    sessionApprovals.delete(key);
+    return false;
+  }
+  return true;
 }
 
 const runs = new Map<string, ChatRunContext>();

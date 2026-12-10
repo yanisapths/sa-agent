@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/Button";
 import {
   type ActionRequest,
   type HitlDecision,
+  type HitlDecideOptions,
   type InterruptPayload,
   type ThoughtStep,
 } from "@/lib/chat-stream";
@@ -395,29 +396,38 @@ function ThoughtStepRow({
 }
 
 function ReasoningNote({ text, live }: { text: string; live: boolean }) {
-  const [open, setOpen] = useState(live);
-  const [prevLive, setPrevLive] = useState(live);
-  if (live !== prevLive) {
-    setPrevLive(live);
-    if (live) setOpen(true);
-  }
-  const short = clip(text, 480);
-  const canExpand = short !== text;
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    setOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [text, open]);
+
   return (
     <div>
-      <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-muted">
-        {open || !canExpand ? text : short}
+      <p
+        ref={ref}
+        className={
+          open
+            ? "whitespace-pre-wrap text-[13px] leading-relaxed text-muted"
+            : "line-clamp-5 whitespace-pre-wrap text-[13px] leading-relaxed text-muted"
+        }
+      >
+        {text}
         {live ? (
           <span className="ml-0.5 inline-block h-3 w-0.5 animate-pulse rounded bg-muted align-middle" />
         ) : null}
       </p>
-      {canExpand && !live && (
+      {(overflows || open) && (
         <button
           type="button"
           className="mt-0.5 text-[11px] text-muted hover:text-foreground"
           onClick={() => setOpen((value) => !value)}
         >
-          {open ? "Show less" : "Show more"}
+          {open ? "See less" : "See more"}
         </button>
       )}
     </div>
@@ -454,7 +464,7 @@ export function PlanPanel({
 }: {
   interrupt?: InterruptPayload;
   waiting: boolean;
-  onDecide?: (decisions: HitlDecision[]) => void;
+  onDecide?: (decisions: HitlDecision[], options?: HitlDecideOptions) => void;
 }) {
   const [edits, setEdits] = useState<Record<number, string>>({});
   const actions = interrupt?.actionRequests ?? [];
@@ -470,7 +480,7 @@ export function PlanPanel({
 
   if (actions.length === 0) return null;
 
-  const decide = (type: "approve" | "reject") => {
+  const decide = (type: "approve" | "reject", approveSession = false) => {
     if (!onDecide) return;
     if (type === "reject") {
       onDecide(
@@ -501,6 +511,7 @@ export function PlanPanel({
           return { type: "approve" as const };
         }
       }),
+      approveSession ? { approveSession: true } : undefined,
     );
   };
 
@@ -530,9 +541,16 @@ export function PlanPanel({
       </div>
       {waiting && onDecide && (
         <div className="shrink-0 border-t border-border/70 px-4 py-3">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => decide("approve")}>
               Approve
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => decide("approve", true)}
+            >
+              Approve all in this session
             </Button>
             <Button
               size="sm"
@@ -542,6 +560,10 @@ export function PlanPanel({
               Reject
             </Button>
           </div>
+          <p className="mt-1.5 text-[11px] text-muted">
+            Approve all allows later shell, write, and edit actions in this chat
+            without asking again.
+          </p>
         </div>
       )}
     </section>

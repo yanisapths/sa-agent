@@ -76,7 +76,10 @@ import { isAbortError } from "../internal/chat/stream";
 import {
   dropChatRun,
   getChatRun,
+  hasSessionApproval,
   putChatRun,
+  rememberSessionApproval,
+  wantsApproveSession,
   type ChatRunContext,
 } from "../internal/chat/run-context";
 import { seedCheckpointIfEmpty } from "../internal/chats/seed";
@@ -501,6 +504,7 @@ async function runStreamSegment(opts: {
   connections: readonly Connection[];
   gateway: GatewayCredential;
   streaming: boolean;
+  approveSession?: boolean;
 }): Promise<void> {
   const abort = new AbortController();
   const watchdog = startExecutionTimer(abort);
@@ -526,6 +530,7 @@ async function runStreamSegment(opts: {
       signal: abort.signal,
       emit,
       onProgress: watchdog.bump,
+      approveSession: Boolean(opts.approveSession || opts.run.approveSession),
     });
     opts.run.executionMs += Date.now() - segmentStarted;
     if (result.interrupted) {
@@ -731,7 +736,11 @@ async function chatHandler(
       expiresAt: Date.now() + 30 * 60 * 1000,
       runId: newChatRunId(),
       claimRoot: true,
+      approveSession:
+        wantsApproveSession(body.approveSession) ||
+        hasSessionApproval(req.userId, threadId),
     };
+    if (run.approveSession) rememberSessionApproval(req.userId, threadId);
 
     if (!streaming) {
       const abort = new AbortController();
@@ -782,7 +791,16 @@ async function chatHandler(
 
     openSse(res);
     writeSse(res, { event: "thread", data: { threadId } });
-    await runStreamSegment({ req, res, input, run, connections, gateway, streaming: true });
+    await runStreamSegment({
+      req,
+      res,
+      input,
+      run,
+      connections,
+      gateway,
+      streaming: true,
+      approveSession: run.approveSession,
+    });
     if (!res.writableEnded) res.end();
   } catch (err) {
     /**
@@ -855,6 +873,12 @@ async function resumeHandler(
       );
     }
     const decisions = parseDecisions(body.decisions);
+    if (wantsApproveSession(body.approveSession)) {
+      run.approveSession = true;
+      rememberSessionApproval(req.userId, threadId);
+    } else if (hasSessionApproval(run.userId, threadId)) {
+      run.approveSession = true;
+    }
     const gateway = await requestGateway(req);
     gatewayCred = gateway;
     holdGateway(threadId, gateway);
@@ -887,6 +911,7 @@ async function resumeHandler(
           signal: abort.signal,
           emit: (event) => writeSse(res, event),
           onProgress: watchdog.bump,
+          approveSession: run.approveSession,
         });
         run.executionMs += Date.now() - segmentStarted;
         if (result.interrupted) {

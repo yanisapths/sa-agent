@@ -67,6 +67,8 @@ export interface AgentRunConfig {
   /** LangSmith root span for this user-visible turn. */
   runId?: string;
   claimRoot?: boolean;
+  /** Skip later HITL prompts on this thread after the human approved the session. */
+  approveSession?: boolean;
 }
 
 /**
@@ -230,6 +232,8 @@ export async function streamAgentTurn(opts: {
   signal: AbortSignal;
   emit: (event: ChatSseEvent) => void;
   onProgress?: () => void;
+  /** When set, later HITL interrupts in this stream are approved automatically. */
+  approveSession?: boolean;
 }): Promise<{ interrupted: boolean; values: unknown }> {
   if (opts.run.kind === "plain") {
     return opts.gateway ? withGateway(opts.gateway, () => streamPlainTurn(opts)) : streamPlainTurn(opts);
@@ -241,21 +245,39 @@ export async function streamAgentTurn(opts: {
   opts.run.claimRoot = false;
   const bridge = folderBridgeFor(opts.run, opts.emit, opts.onProgress);
 
+  const approveSession = Boolean(opts.approveSession || opts.run.approveSession);
+
   try {
     await withMounts(
       opts.run,
       connections,
       opts.gateway,
       async () => {
-        const stream = await agent.stream(inputWithStyle(opts.input, opts.run) as never, {
-          ...cfg,
-          streamMode: ["messages", "updates", "values"],
-          subgraphs: true,
-        });
-        for await (const chunk of stream) {
-          opts.onProgress?.();
-          if (opts.signal.aborted) break;
-          mapper.push(parseStreamChunk(chunk), opts.emit, opts.run.model);
+        let nextInput: unknown = inputWithStyle(opts.input, opts.run);
+        const hopLimit = approveSession ? 64 : 1;
+        for (let hop = 0; hop < hopLimit; hop++) {
+          const stream = await agent.stream(nextInput as never, {
+            ...cfg,
+            streamMode: ["messages", "updates", "values"],
+            subgraphs: true,
+          });
+          for await (const chunk of stream) {
+            opts.onProgress?.();
+            if (opts.signal.aborted) break;
+            mapper.push(parseStreamChunk(chunk), opts.emit, opts.run.model);
+          }
+          if (opts.signal.aborted || !approveSession) break;
+          const paused = await checkpointGraph(agent).getState({
+            configurable: { thread_id: opts.run.threadId },
+          });
+          const pending =
+            interruptFromState(paused) ?? interruptFromState(mapper.lastValues);
+          if (!pending) break;
+          nextInput = resumeCommand(
+            autoApproveDecisions(pending.actionRequests.length),
+          );
+          delete cfg.runId;
+          opts.run.claimRoot = false;
         }
       },
       bridge,
