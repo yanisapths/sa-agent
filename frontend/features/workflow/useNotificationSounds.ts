@@ -36,12 +36,14 @@ function loadHowls(): Promise<HowlMap> {
         format: ["mp3"],
         preload: true,
         pool: 1,
+        volume: 0.3,
       }),
       ready: new Howl({
         src: [readyUrl],
         format: ["mp3"],
         preload: true,
         pool: 1,
+        volume: 0.3,
       }),
     };
     return howls;
