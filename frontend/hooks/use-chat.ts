@@ -12,6 +12,8 @@ import {
   answerFolderRequest,
   ensureFolderAccess,
   loadFolderHandle,
+  pickBrowserFolder,
+  saveFolderHandle,
   type FolderHandle,
   type FolderRequest,
 } from "@/features/workspace/browser-folder";
@@ -127,11 +129,14 @@ class FolderAccessError extends Error {}
 
 /** Must start inside the click that sends or approves, or the browser refuses the prompt. */
 async function openBrowserFolder(workspaceId: string): Promise<FolderHandle> {
-  const handle = await loadFolderHandle(workspaceId);
+  let handle = await loadFolderHandle(workspaceId);
   if (!handle) {
-    throw new FolderAccessError(
-      "This folder was added in another browser. Remove it and add it again here.",
-    );
+    // Metadata is shared; the handle is per browser/origin. Rebind under the same workspace id.
+    handle = await pickBrowserFolder();
+    if (!handle) {
+      throw new FolderAccessError("Choose the project folder again in this browser.");
+    }
+    await saveFolderHandle(workspaceId, handle);
   }
   if (!(await ensureFolderAccess(handle))) {
     throw new FolderAccessError("Allow access to the folder so the agent can work in it.");

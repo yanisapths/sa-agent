@@ -159,11 +159,13 @@ export function confluenceCql(query: string, spaceKey = ""): string {
 }
 
 /** Accept a page id, a Confluence URL, or a title from search_docs. */
-export function parsePageRef(raw: string): { id?: string; title?: string } {
+export function parsePageRef(raw: string): { id?: string; title?: string; kind?: "folder" } {
   const value = raw.trim();
   if (!value) {
     throw new Error("get_doc_page needs a page id or URL from search_docs");
   }
+  const folder = value.match(/\/folders?\/(\d+)/i);
+  if (folder?.[1]) return { id: folder[1], kind: "folder" };
   const pages = value.match(/\/pages\/(\d+)/);
   if (pages?.[1]) return { id: pages[1] };
   const query = value.match(/[?&]pageId=(\d+)/i);
@@ -252,6 +254,7 @@ type PageContent = {
   space: string;
   url: string;
   body: string;
+  type: string;
 };
 
 function pageFromContent(
@@ -272,6 +275,7 @@ function pageFromContent(
     space: asString(space.key),
     url: webui ? confluencePageUrl(baseUrl(target), webui) : "",
     body: htmlToDocText(html) || "(page has no body)",
+    type: asString(content.type),
   };
 }
 
@@ -337,6 +341,96 @@ export async function searchConfluenceDocs(
   );
 }
 
+const FOLDER_CHILD_LIMIT = 200;
+
+function childUrl(target: ConfluenceTarget, type: string, id: string): string {
+  const space = target.spaceKey?.trim();
+  const base = baseUrl(target);
+  if (!space || !id) return "";
+  if (type === "folder") return `${base}/spaces/${encodeURIComponent(space)}/folder/${encodeURIComponent(id)}`;
+  if (type === "page") return `${base}/spaces/${encodeURIComponent(space)}/pages/${encodeURIComponent(id)}`;
+  return "";
+}
+
+function nextCursor(payload: Record<string, unknown>): string | undefined {
+  const next = asString(asRecord(payload._links).next);
+  if (!next) return undefined;
+  try {
+    return new URL(next, "https://example.invalid").searchParams.get("cursor") ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A folder has no body. List its children so the agent can open the pages inside. */
+async function loadFolder(target: ConfluenceTarget, id: string): Promise<string> {
+  const folder = asRecord(
+    await confluenceFetch(target, `/api/v2/folders/${encodeURIComponent(id)}`),
+  );
+  const children: Record<string, unknown>[] = [];
+  let cursor: string | undefined;
+  let truncated = false;
+  for (let hop = 0; hop < 8; hop++) {
+    const query = new URLSearchParams({ limit: "50" });
+    if (cursor) query.set("cursor", cursor);
+    const payload = asRecord(
+      await confluenceFetch(
+        target,
+        `/api/v2/folders/${encodeURIComponent(id)}/direct-children?${query}`,
+      ),
+    );
+    const rows = Array.isArray(payload.results) ? payload.results : [];
+    for (const row of rows) {
+      if (children.length >= FOLDER_CHILD_LIMIT) {
+        truncated = true;
+        break;
+      }
+      children.push(asRecord(row));
+    }
+    if (truncated || children.length >= FOLDER_CHILD_LIMIT) {
+      truncated = truncated || Boolean(nextCursor(payload));
+      break;
+    }
+    cursor = nextCursor(payload);
+    if (!cursor) break;
+    if (hop === 7 && cursor) truncated = true;
+  }
+
+  const title = asString(folder.title) || id;
+  const space = target.spaceKey?.trim() ?? "";
+  const url = childUrl(target, "folder", id);
+  const lines = children.map((child, index) => {
+    const childId = asString(child.id);
+    const type = asString(child.type) || "content";
+    const childTitle = asString(child.title) || childId || "(untitled)";
+    const href = childUrl(target, type, childId);
+    return (
+      `${index + 1}. ${childTitle}\n` +
+      `   type: ${type}\n` +
+      (childId ? `   id: ${childId}\n` : "") +
+      (href ? `   url: ${href}\n` : "")
+    ).trimEnd();
+  });
+
+  return (
+    `# ${title}\n\n` +
+    `Source: ${url || `id: ${id}`}` +
+    (space ? `\nSpace: ${space}` : "") +
+    `\nid: ${asString(folder.id) || id}` +
+    `\nType: folder\n\n` +
+    (lines.length === 0
+      ? "This folder has no visible children."
+      : `Children (${children.length}${truncated ? ", truncated" : ""}). ` +
+        "Pass a child `id` or `url` to get_doc_page to read it.\n\n" +
+        lines.join("\n\n"))
+  );
+}
+
+function missingContent(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /Confluence request failed \((404|400)\)/.test(message);
+}
+
 async function loadPage(target: ConfluenceTarget, ref: string): Promise<PageContent> {
   const parsed = parsePageRef(ref);
   if (parsed.id) {
@@ -374,8 +468,25 @@ export async function readConfluenceDocs(
   if (unique.length === 0) {
     throw new Error("get_doc_page needs at least one page id or URL from search_docs");
   }
-  const pages = await Promise.all(unique.slice(0, 8).map((ref) => loadPage(target, ref)));
-  return pages.map(formatPage).join("\n\n---\n\n");
+  const pages = await Promise.all(
+    unique.slice(0, 8).map(async (ref) => {
+      const parsed = parsePageRef(ref);
+      if (parsed.kind === "folder" && parsed.id) return loadFolder(target, parsed.id);
+      try {
+        const page = await loadPage(target, ref);
+        if (page.type === "folder" && page.id) return loadFolder(target, page.id);
+        return formatPage(page);
+      } catch (err) {
+        if (!parsed.id || !missingContent(err)) throw err;
+        try {
+          return await loadFolder(target, parsed.id);
+        } catch {
+          throw err;
+        }
+      }
+    }),
+  );
+  return pages.join("\n\n---\n\n");
 }
 
 /**

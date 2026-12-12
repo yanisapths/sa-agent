@@ -28,7 +28,7 @@ import { UploadSkillDialog } from "./UploadSkillDialog";
 type Filter = "all" | "connectors" | "skills";
 
 export function Plugins() {
-  const { active, openDialog } = useProduct();
+  const { active, capabilities, connections, openDialog } = useProduct();
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -87,14 +87,32 @@ export function Plugins() {
   );
 
   const atlassianStatus = useMemo(() => {
-    const docs = active?.docs.configured;
-    const jira = active?.jira.configured;
+    const browserConfluence = connections.connections.find((conn) => conn.kind === "confluence");
+    const browserJira = connections.connections.find((conn) => conn.kind === "jira");
+    const docs = Boolean(active?.docs.configured) || capabilities.docs === "on";
+    const jira = Boolean(active?.jira.configured) || Boolean(browserJira) || connections.kinds.includes("jira");
+    if (
+      connections.isLocked &&
+      (connections.kinds.includes("confluence") || connections.kinds.includes("jira")) &&
+      !active?.docs.configured &&
+      !active?.jira.configured
+    ) {
+      return "Locked";
+    }
     if (docs || jira) {
-      const host = active?.docs.host || active?.jira.host;
+      let host = active?.docs.host || active?.jira.host || null;
+      const site = browserConfluence?.baseUrl || browserJira?.baseUrl;
+      if (!host && site) {
+        try {
+          host = new URL(site).hostname || null;
+        } catch {
+          host = null;
+        }
+      }
       return host ? `Connected · ${host}` : "Connected";
     }
     return "Not connected";
-  }, [active]);
+  }, [active, capabilities.docs, connections]);
 
   const showConnectors = filter === "all" || filter === "connectors";
   const showSkills = filter === "all" || filter === "skills";

@@ -119,9 +119,14 @@ function AddProductFlow({ onClose }: { onClose: () => void }) {
     setNotice(null);
     setError(null);
     try {
+      // Prefer the browser picker so local and deployed create the same portable folders.
+      if (supportsBrowserFolders()) {
+        await pickInBrowser();
+        return;
+      }
       const { finder } = await workspaceService.pickerMode();
       if (finder) await pickInFinder();
-      else await pickInBrowser();
+      else throw new Error(BROWSER_FOLDER_UNSUPPORTED);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not open the folder picker");
     } finally {
@@ -230,7 +235,13 @@ function AddProductFlow({ onClose }: { onClose: () => void }) {
             onClick={() => void handlePick()}
           >
             <Folder className="h-4 w-4" />
-            {picking ? "Waiting for Finder…" : "Choose in Finder"}
+            {picking
+              ? supportsBrowserFolders()
+                ? "Waiting…"
+                : "Waiting for Finder…"
+              : supportsBrowserFolders()
+                ? "Choose folder"
+                : "Choose in Finder"}
           </Button>
           {productForm.watch("repoPath") ? (
             <p className="mt-2 truncate font-mono text-[11px] text-muted">{productForm.watch("repoPath")}</p>

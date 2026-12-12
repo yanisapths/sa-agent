@@ -45,6 +45,15 @@ describe("capabilitiesOf", () => {
     expect(caps).toEqual(ALL_CAPABILITIES);
   });
 
+  test("a browser Confluence connection turns docs on for Default", () => {
+    const caps = capabilitiesOf(product({ id: "default", isDefault: true, docs: { provider: "none" } }), {
+      connections: [
+        { kind: "confluence", baseUrl: "https://club.atlassian.net/wiki", spaceKey: "CLUB" },
+      ],
+    });
+    expect(caps.docs).toBe(true);
+  });
+
   test("a product repo counts without an attached folder", () => {
     const caps = capabilitiesOf(product({ repos: [{ id: "w1", name: "app", path: "/work/app" }] }), {
       connections: [],

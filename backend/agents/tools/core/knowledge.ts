@@ -25,7 +25,7 @@ export async function getDocPage(paths: string[]): Promise<string> {
   return orToolError(DOCS, async () => {
     const unique = [...new Set(paths.map((p) => p.trim()).filter(Boolean))];
     if (unique.length === 0) {
-      return "get_doc_page requires at least one page id or URL from search_docs.";
+      return "get_doc_page requires at least one page id, folder id, or Confluence URL.";
     }
     return docsProviderFor(currentProduct()).fetch(unique.slice(0, 8));
   });

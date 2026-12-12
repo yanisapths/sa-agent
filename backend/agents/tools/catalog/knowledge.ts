@@ -29,7 +29,8 @@ export const knowledgeTools = [
   defineTool({
     name: "get_doc_page",
     description:
-      "Read full pages of this product's docs by the `id` or `url` printed by search_docs. " +
+      "Read this product's Confluence pages and folders. " +
+      "Pass a page id, folder id, or Confluence URL the human pasted, or an `id` or `url` printed by search_docs, including /pages/ and /folder/ links. " +
       "Pass the id or URL exactly. Up to 8 per call.",
     schema: z.object({
       paths: z
@@ -37,7 +38,7 @@ export const knowledgeTools = [
         .min(1)
         .max(8)
         .describe(
-          "Page ids or page URLs from search_docs. Up to 8.",
+          "Page ids, folder ids, or Confluence URLs from the human or from search_docs. Up to 8.",
         ),
     }),
     surfaces: KNOWLEDGE,

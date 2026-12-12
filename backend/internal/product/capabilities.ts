@@ -32,8 +32,10 @@ export function capabilitiesOf(
   opts: { attachedRoot?: string; connections?: readonly Connection[] } = {},
 ): ProductCapabilities {
   const conns = opts.connections ?? currentConnections();
+  const browserDocs = conns.find((conn) => conn.kind === "confluence");
   const docs = product.isDefault
-    ? product.docs.provider === "confluence"
+    ? product.docs.provider === "confluence" ||
+      Boolean(browserDocs?.baseUrl && browserDocs.spaceKey)
     : (() => {
         const resolved = resolveConnection(product, "confluence", conns);
         if (!resolved?.connection.baseUrl || !resolved.connection.spaceKey) return false;

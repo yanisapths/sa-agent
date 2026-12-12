@@ -27,7 +27,7 @@ Each working turn: task() exactly one specialist, return its artifact, stop for 
 export function chatAgentPrompt(caps: ProductCapabilities = ALL_CAPABILITIES): string {
   const bullets = [
     caps.docs
-      ? "- This product's APIs/docs: search_docs, then get_doc_page on the printed page ids or URLs. Never answer from snippets. Never use web_search for this product."
+      ? "- This product's APIs/docs: search_docs, then get_doc_page on the printed page ids or URLs. When the human pastes a Confluence URL or page id, including /pages/ and /folder/ links, call get_doc_page with that URL or id. search_docs and get_doc_page are the connected Confluence docs. Never answer from snippets. Never use web_search for this product. Never say Confluence is disconnected when these tools are available."
       : null,
     caps.db
       ? '- Live database (counts, columns, "in the db"): list_tables, describe_tables, then run_sql SELECT. Prefer SELECT.'

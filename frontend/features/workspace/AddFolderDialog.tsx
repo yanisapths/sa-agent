@@ -99,11 +99,18 @@ export function AddFolderDialog({
       .pickerMode()
       .then(({ finder }) => {
         if (cancelled) return;
-        const next: PickerKind = finder ? "finder" : "browser";
-        setKind(next);
-        // The browser picker needs the click itself, so only Finder opens on its own.
-        if (next === "finder") void handlePick(next);
-        else if (!supportsBrowserFolders()) setError(BROWSER_FOLDER_UNSUPPORTED);
+        // Prefer the browser picker so local and deployed create the same portable folders.
+        // Finder is only a fallback when this browser cannot open folders (e.g. Safari on Mac).
+        if (supportsBrowserFolders()) {
+          setKind("browser");
+          return;
+        }
+        if (finder) {
+          setKind("finder");
+          void handlePick("finder");
+          return;
+        }
+        setError(BROWSER_FOLDER_UNSUPPORTED);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not reach the backend");
@@ -174,7 +181,13 @@ export function AddFolderDialog({
           onClick={() => void handlePick()}
         >
           <Folder className="h-4 w-4" />
-          {picking ? "Waiting for Finder…" : "Choose in Finder"}
+          {picking
+            ? browser
+              ? "Waiting…"
+              : "Waiting for Finder…"
+            : browser
+              ? "Choose folder"
+              : "Choose in Finder"}
         </Button>
         <label className="mt-4 block text-xs font-medium">Name</label>
         <input
