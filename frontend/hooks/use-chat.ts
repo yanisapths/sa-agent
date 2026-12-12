@@ -132,7 +132,7 @@ async function openBrowserFolder(workspaceId: string): Promise<FolderHandle> {
   let handle = await loadFolderHandle(workspaceId);
   if (!handle) {
     // Metadata is shared; the handle is per browser/origin. Rebind under the same workspace id.
-    handle = await pickBrowserFolder();
+    handle = (await pickBrowserFolder()) ?? undefined;
     if (!handle) {
       throw new FolderAccessError("Choose the project folder again in this browser.");
     }
