@@ -60,7 +60,9 @@ describe("doctor", () => {
     const text = renderChecks(localChecks(snapshot()));
     expect(text).toContain("[  ok  ] DATABASE_URL — db.internal:5432/app");
     expect(text).not.toContain("s3cret");
-    expect(text).toContain("[  ok  ] BIFROST_API_KEY — vk-1…7890");
+    expect(text).toContain("[  ok  ] BIFROST_API_KEY — set");
+    expect(text).not.toContain("vk-1234567890");
+    expect(text).not.toContain("vk-1…7890");
     expect(text).not.toContain("[ fail ]");
   });
 

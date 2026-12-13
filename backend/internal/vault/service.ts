@@ -409,11 +409,17 @@ const MENTION_PATTERN =
   /(?<=^|[\s([{"'])@[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*/g;
 
 /** A token at the end of a sentence keeps the sentence's punctuation. */
-const TRAILING_PUNCTUATION = /[.,;:!?)\]}]+$/;
+const TRAILING_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", ")", "]", "}"]);
+
+function stripTrailingPunctuation(token: string): string {
+  let end = token.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(token.charAt(end - 1))) end -= 1;
+  return token.slice(0, end);
+}
 
 export function extractMentionTokens(message: string): string[] {
   const found = (message.match(MENTION_PATTERN) ?? [])
-    .map((token) => token.replace(TRAILING_PUNCTUATION, ""))
+    .map((token) => stripTrailingPunctuation(token))
     .filter((token) => token.length > 1);
   return [...new Set(found)];
 }

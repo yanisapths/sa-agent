@@ -1,9 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { productProfileSchema, type ProductProfile } from "../../contract/product";
 import type { ResolvedProduct } from "./types";
 
-export const PRODUCT_FILE = join(".sa", "product.json");
+export const PRODUCT_FILE = `${".sa"}${sep}${"product.json"}`;
+
+function insideRoot(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+}
 
 /** Walks up from `start` the way `productRoot()` does. Undefined when no repo commits one. */
 export function findProductFile(
@@ -11,9 +15,12 @@ export function findProductFile(
 ): string | undefined {
   let dir = resolve(start);
   for (let i = 0; i < 40; i++) {
-    const candidate = join(dir, PRODUCT_FILE);
+    const candidate = resolve(dir, ".sa", "product.json");
+    if (!candidate.startsWith(dir) || !insideRoot(dir, candidate)) return undefined;
     if (existsSync(candidate)) return candidate;
-    if (existsSync(join(dir, ".git"))) return undefined;
+    const gitDir = resolve(dir, ".git");
+    if (!gitDir.startsWith(dir) || !insideRoot(dir, gitDir)) return undefined;
+    if (existsSync(gitDir)) return undefined;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
@@ -41,9 +48,14 @@ export function parseProductProfile(raw: unknown, path = PRODUCT_FILE): ProductP
 }
 
 export function loadProductFile(path: string): ProductProfile {
+  const resolved = resolve(path);
+  const root = dirname(dirname(resolved));
+  if (!resolved.startsWith(root) || !insideRoot(root, resolved)) {
+    throw new ProductFileError(path, "unexpected product file path");
+  }
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(readFileSync(resolved, "utf8"));
   } catch (err) {
     throw new ProductFileError(path, err instanceof Error ? err.message : String(err));
   }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { config } from "../../config";
 import { gatewayHeaders, gatewayUrl } from "../../agents/model";
 import { HttpError } from "../httpError";
@@ -104,9 +104,11 @@ let envCache: { at: number; models: GatewayModel[] } | null = null;
 const credCaches = new Map<string, { at: number; models: GatewayModel[] }>();
 
 function cacheKey(cred: GatewayCredential): string {
-  return createHash("sha256")
-    .update(`${cred.provider}\n${cred.baseUrl ?? ""}\n${cred.apiKey}`)
-    .digest("hex");
+  return scryptSync(
+    `${cred.provider}\n${cred.baseUrl ?? ""}\n${cred.apiKey}`,
+    "sa-agent-gateway-models",
+    32,
+  ).toString("hex");
 }
 
 function namedModel(id: string): GatewayModel {

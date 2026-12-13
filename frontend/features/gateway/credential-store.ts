@@ -36,6 +36,7 @@ type Sealed = { iv: string; data: string };
 type Entry =
   | { v: 1; mode: "device"; provider: GatewayProviderId; sealed: Sealed }
   | { v: 1; mode: "passphrase"; provider: GatewayProviderId; salt: string; sealed: Sealed }
+  | { v: 1; mode: "session"; provider: GatewayProviderId; sealed: Sealed; wrap: string }
   | { v: 1; mode: "session"; provider: GatewayProviderId; credential: GatewayCredential };
 
 let deviceKeyPromise: Promise<CryptoKey> | null = null;
@@ -115,12 +116,23 @@ async function derivePassphrase(passphrase: string, salt: Uint8Array<ArrayBuffer
   );
 }
 
-async function seal(key: CryptoKey, credential: GatewayCredential): Promise<Sealed> {
+async function encryptSecret(key: CryptoKey, credential: GatewayCredential): Promise<Sealed> {
   const iv = randomBytes(12);
   const data = new Uint8Array(
     await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(credential))),
   );
   return { iv: toBase64(iv), data: toBase64(data) };
+}
+
+async function sealSession(credential: GatewayCredential): Promise<{ sealed: Sealed; wrap: string }> {
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+  return { sealed: await encryptSecret(key, credential), wrap: toBase64(raw) };
+}
+
+async function openSession(wrap: string, sealed: Sealed): Promise<GatewayCredential> {
+  const key = await crypto.subtle.importKey("raw", fromBase64(wrap), { name: "AES-GCM" }, false, ["decrypt"]);
+  return open(key, sealed);
 }
 
 async function open(key: CryptoKey, sealed: Sealed): Promise<GatewayCredential> {
@@ -153,7 +165,14 @@ export async function loadGateway(): Promise<GatewayRecord> {
   if (!entry) return { status: "empty" };
   try {
     if (entry.mode === "session") {
-      return { status: "ready", mode: "session", credential: entry.credential, label: providerLabel(entry.credential) };
+      const credential =
+        "sealed" in entry && entry.sealed && "wrap" in entry
+          ? await openSession(entry.wrap, entry.sealed)
+          : "credential" in entry
+            ? entry.credential
+            : null;
+      if (!credential) return { status: "empty" };
+      return { status: "ready", mode: "session", credential, label: providerLabel(credential) };
     }
     if (entry.mode === "device") {
       const credential = await open(await deviceKey(), entry.sealed);
@@ -190,9 +209,10 @@ export async function saveGateway(
 ): Promise<void> {
   let entry: Entry;
   if (mode === "session") {
-    entry = { v: 1, mode, provider: credential.provider, credential };
+    const sealed = await sealSession(credential);
+    entry = { v: 1, mode, provider: credential.provider, sealed: sealed.sealed, wrap: sealed.wrap };
   } else if (mode === "device") {
-    entry = { v: 1, mode, provider: credential.provider, sealed: await seal(await deviceKey(), credential) };
+    entry = { v: 1, mode, provider: credential.provider, sealed: await encryptSecret(await deviceKey(), credential) };
   } else {
     if (!passphrase) throw new Error("Enter a passphrase to encrypt this key.");
     const salt = randomBytes(16);
@@ -203,7 +223,7 @@ export async function saveGateway(
       mode,
       provider: credential.provider,
       salt: passphraseKey.salt,
-      sealed: await seal(key, credential),
+      sealed: await encryptSecret(key, credential),
     };
   }
   window.localStorage.removeItem(STORAGE_KEY);

@@ -70,7 +70,8 @@ export type ConfluenceAuthInput = {
 
 function isAtlassianCloud(baseUrl: string): boolean {
   try {
-    return new URL(baseUrl).hostname.endsWith("atlassian.net");
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === "atlassian.net" || host.endsWith(".atlassian.net");
   } catch {
     return false;
   }
@@ -217,18 +218,14 @@ async function confluenceFetch(target: ConfluenceTarget, path: string): Promise<
     ...(authorization ? { Authorization: authorization } : {}),
   };
 
-  let status: number;
-  let text: string;
-  if (target.pinned) {
-    const pin = await pinOutbound(url, "confluence");
-    const response = await requestText(url, { headers, pin });
-    status = response.status;
-    text = response.body;
-  } else {
-    const response = await fetch(url, { headers, redirect: "manual" });
-    status = response.status;
-    text = await response.text();
+  const parsedUrl = new URL(url);
+  if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+    throw new Error("Confluence URL must be http(s).");
   }
+  const pin = await pinOutbound(parsedUrl.href, "confluence");
+  const response = await requestText(parsedUrl.href, { headers, pin });
+  const status = response.status;
+  const text = response.body;
 
   let parsed: unknown = text;
   if (text) {
