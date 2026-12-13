@@ -1,0 +1,71 @@
+name: scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write # to comment scan summaries on PRs
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: yanisapths/cve-scanner
+          path: .cve-scanner
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build scanner
+        working-directory: .cve-scanner
+        run: make build
+
+      - name: Scan repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SCAN_OSV_BASE_URL: ${{ secrets.SCAN_OSV_BASE_URL }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cve-scanner-bin"
+          cp .cve-scanner/bin/scan "$RUNNER_TEMP/cve-scanner-bin/scan"
+          rm -rf .cve-scanner
+          "$RUNNER_TEMP/cve-scanner-bin/scan" . --out scan-results --timeout 3m
+
+      - name: Upload findings
+        uses: actions/upload-artifact@v4
+        with:
+          name: findings
+          path: scan-results/findings.json
+
+      - name: Post PR summary
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = '⚠️ Scan produced no findings.json.';
+            try {
+              const report = JSON.parse(fs.readFileSync('scan-results/findings.json','utf8'));
+              const fs2 = report.findings || [];
+              body = `## CVE Scanner\n\n- **Findings:** ${fs2.length}\n`;
+              const bySev = {};
+              for (const f of fs2) bySev[f.severity||'unknown'] = (bySev[f.severity||'unknown']||0)+1;
+              body += `- **By severity:** ${JSON.stringify(bySev)}\n`;
+              const top = fs2.slice(0,10).map(f=>`- \`${f.affectedPackage}@\` ${f.id} (${f.severity}) fixed in ${f.fixedVersion||'—'}`).join('\n');
+              if (top) body += `\n### Top findings\n${top}\n`;
+            } catch (e) { body += `\nCould not parse: ${e.message}`; }
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });
