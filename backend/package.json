@@ -32,7 +32,7 @@
     "@types/express": "^5.0.6",
     "@types/pg": "^8.23.1",
     "@types/uuid": "^11.0.0",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   },
   "dependencies": {
     "@chroma-core/default-embed": "^0.1.9",
@@ -61,13 +61,21 @@
     "ignore": "^7.0.17",
     "langchain": "^1.6.8",
     "langsmith": "0.9.0",
-    "multer": "^1.4.5-lts.2",
+    "multer": "^2.3.0",
     "node-sql-parser": "5.4.0",
     "openai": "^4.104.0",
     "pg": "^8.23.1",
     "pgsql-ast-parser": "^12.0.2",
     "tsx": "^4.23.15",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "css-what": "^8.1.0",
+    "sharp": "^0.35.5",
+    "tar": "^8.0.2",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "typescript": "^6.0.3"
