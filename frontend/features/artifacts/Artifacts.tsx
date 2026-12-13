@@ -5,9 +5,11 @@ import { MarkdownContent } from "@/components/markdown-content";
 import { cn } from "@/lib/utils";
 import {
   Check,
+  ChevronDown,
   Copy,
   Download,
   FileText,
+  History,
   Pencil,
   Trash2,
   X,
@@ -62,6 +64,7 @@ export function Artifacts() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
 
   const groups = useMemo(() => {
     const map = new Map<string, ArtifactFile[]>();
@@ -128,6 +131,7 @@ export function Artifacts() {
     let cancelled = false;
     setIsEditing(false);
     setPreviewVersion(null);
+    setVersionsOpen(false);
     setMarkdownView("preview");
     setError(null);
     setContent(null);
@@ -377,7 +381,7 @@ export function Artifacts() {
             <p className="text-sm text-muted">Select a file to preview.</p>
           ) : (
             <>
-              <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-medium">
                     <FileText size={16} className="shrink-0 text-muted" />
@@ -547,56 +551,108 @@ export function Artifacts() {
                 </div>
               </div>
 
-              <div>
-                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-                  Versions
-                </p>
-                {detail && detail.id === selected.id ? (
-                <ul className="flex flex-col gap-1">
-                  {detail.versions.map((version) => {
-                    const isCurrent =
-                      (previewVersion ?? detail.currentVersion) ===
-                      version.version;
-                    return (
-                      <li
-                        key={version.id}
-                        className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${
-                          isCurrent ? "bg-muted/10" : ""
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 cursor-pointer text-left text-xs"
-                          onClick={() =>
-                            void handleSelectVersion(version.version)
-                          }
-                        >
-                          v{version.version} · {version.source} ·{" "}
-                          {formatSize(version.size)} ·{" "}
-                          {new Date(version.createdAt).toLocaleString()}
-                        </button>
-                        {detail.versions.length > 1 && (
-                          <Button
-                            type="button"
-                            variant="icon"
-                            size="sm"
-                            aria-label={`Delete version ${version.version}`}
-                            onClick={() =>
-                              void handleDeleteVersion(version.version)
-                            }
-                            disabled={busy}
-                          >
-                            <Trash2 size={12} />
-                          </Button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-                ) : (
-                  <p className="text-xs text-muted" role="status">
-                    Loading versions...
-                  </p>
+              <div className="shrink-0 rounded-xl border border-border bg-background">
+                <button
+                  type="button"
+                  aria-expanded={versionsOpen}
+                  aria-controls="artifact-versions-panel"
+                  onClick={() => setVersionsOpen((open) => !open)}
+                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/10"
+                >
+                  <History size={14} className="shrink-0 text-muted" />
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                    Versions
+                  </span>
+                  {detail && detail.id === selected.id ? (
+                    <span className="truncate text-xs text-muted">
+                      v{previewVersion ?? detail.currentVersion} of{" "}
+                      {detail.versions.length}
+                      {previewVersion != null &&
+                      previewVersion !== detail.currentVersion
+                        ? " · viewing older"
+                        : ""}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted">Loading…</span>
+                  )}
+                  <ChevronDown
+                    size={14}
+                    className={cn(
+                      "ml-auto shrink-0 text-muted transition-transform",
+                      versionsOpen && "rotate-180",
+                    )}
+                  />
+                </button>
+                {versionsOpen && (
+                  <div
+                    id="artifact-versions-panel"
+                    className="max-h-40 overflow-y-auto border-t border-border px-1 py-1"
+                  >
+                    {detail && detail.id === selected.id ? (
+                      <ul className="flex flex-col gap-0.5">
+                        {[...detail.versions]
+                          .sort((a, b) => b.version - a.version)
+                          .map((version) => {
+                            const isActive =
+                              (previewVersion ?? detail.currentVersion) ===
+                              version.version;
+                            const isLatest =
+                              version.version === detail.currentVersion;
+                            return (
+                              <li
+                                key={version.id}
+                                className={cn(
+                                  "flex items-center gap-1 rounded-lg px-2 py-1",
+                                  isActive && "bg-muted/15",
+                                )}
+                              >
+                                <button
+                                  type="button"
+                                  className="min-w-0 flex-1 cursor-pointer text-left text-xs"
+                                  onClick={() =>
+                                    void handleSelectVersion(version.version)
+                                  }
+                                >
+                                  <span className="font-medium text-foreground">
+                                    v{version.version}
+                                  </span>
+                                  {isLatest && (
+                                    <span className="ml-1.5 text-muted">
+                                      current
+                                    </span>
+                                  )}
+                                  <span className="mt-0.5 block truncate text-muted">
+                                    {version.source} · {formatSize(version.size)}{" "}
+                                    ·{" "}
+                                    {new Date(
+                                      version.createdAt,
+                                    ).toLocaleString()}
+                                  </span>
+                                </button>
+                                {detail.versions.length > 1 && (
+                                  <Button
+                                    type="button"
+                                    variant="icon"
+                                    size="sm"
+                                    aria-label={`Delete version ${version.version}`}
+                                    onClick={() =>
+                                      void handleDeleteVersion(version.version)
+                                    }
+                                    disabled={busy}
+                                  >
+                                    <Trash2 size={12} />
+                                  </Button>
+                                )}
+                              </li>
+                            );
+                          })}
+                      </ul>
+                    ) : (
+                      <p className="px-2 py-1.5 text-xs text-muted" role="status">
+                        Loading versions...
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             </>
