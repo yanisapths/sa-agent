@@ -13,8 +13,6 @@ function cssUnit(value: number, unit: string) {
 }
 
 type StarStyle = CSSProperties & {
-	'--star-x': string
-	'--star-y': string
 	'--star-size': string
 	'--star-opacity': string
 	'--star-z': string
@@ -41,8 +39,8 @@ export function CardStarField({ still = false }: CardStarFieldProps) {
 				<div className={styles.field}>
 					{CARD_STAR_SEEDS.map((star, index) => {
 						const style: StarStyle = {
-							'--star-x': cssNumber(star.cx),
-							'--star-y': cssNumber(star.cy),
+							left: cssUnit(star.cx, '%'),
+							top: cssUnit(star.cy, '%'),
 							'--star-size': cssUnit(star.r * 12, 'px'),
 							'--star-opacity': cssNumber(star.opacity),
 							'--star-z': cssUnit(star.z, 'px'),
