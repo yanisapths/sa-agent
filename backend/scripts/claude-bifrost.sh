@@ -47,7 +47,7 @@ export ANTHROPIC_CUSTOM_HEADERS="${_vk_header}: $BIFROST_API_KEY"
 
 # Any provider the gateway routes — not only Claude ids. Type them with
 # /model; the picker only lists Claude names.
-export ANTHROPIC_MODEL="${CLAUDE_BIFROST_MODEL:-dashscope/qwen3.8-max}"
+export ANTHROPIC_MODEL="${CLAUDE_BIFROST_MODEL:-huawei_claude/deepseek-v4.1-flash}"
 export ANTHROPIC_SMALL_FAST_MODEL="${CLAUDE_BIFROST_SMALL_MODEL:-huawei/glm-5.2}"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ANTHROPIC_SMALL_FAST_MODEL"
 
