@@ -46,14 +46,14 @@ function memoryHit(): RateLimitHit {
 }
 
 describe("rateLimit", () => {
-  test("the 50th request is allowed and the 51st is 429", async () => {
+  test("the Nth request is allowed and the next is 429", async () => {
     const limit = createRateLimit({
-      limit: 50,
+      limit: 300,
       windowSeconds: 60,
       hit: memoryHit(),
     });
 
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 300; i++) {
       const ok = await run(limit, "user-a");
       expect(ok.nexted).toBe(true);
     }

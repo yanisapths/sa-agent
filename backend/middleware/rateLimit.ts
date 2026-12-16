@@ -82,5 +82,9 @@ export function createRateLimit(opts: {
   };
 }
 
-/** 50 requests per 60 seconds, one budget per user across every route. */
-export const rateLimit = createRateLimit({ limit: 50, windowSeconds: 60 });
+/**
+ * One shared budget per user across authenticated routes.
+ * 50/min was too tight: mount loads plus typing (`detect-skills` every
+ * ~350ms) burned the window during normal chat use.
+ */
+export const rateLimit = createRateLimit({ limit: 300, windowSeconds: 60 });

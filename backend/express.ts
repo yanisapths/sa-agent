@@ -36,7 +36,7 @@ app.use(express.json({ limit: "4mb" }));
 app.use(
   expressRateLimit({
     windowMs: 60_000,
-    limit: 120,
+    limit: 600,
     standardHeaders: true,
     legacyHeaders: false,
   }),

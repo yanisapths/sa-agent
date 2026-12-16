@@ -579,13 +579,15 @@ The dev token answers `{ ok: true }` and does not call Supabase.
 
 ### Rate limit
 
-Authenticated routes share one budget: 50 requests per user per 60 seconds,
-enforced by `sql/rate-limit.sql` (`rate_limit_hit`). The 51st is `429` with
+Authenticated routes share one budget: 300 requests per user per 60 seconds,
+enforced by `sql/rate-limit.sql` (`rate_limit_hit`). The 301st is `429` with
 `Retry-After` (seconds until the window ends). A missing user id is not
 counted. If the RPC fails, the request is allowed and a warning is logged at
 most once a minute. Run the SQL before relying on the limit; until then the
 limiter fails open. `401` is decided before the limiter, so a bad token does
-not consume budget.
+not consume budget. Workspace bridge replies sit outside this budget (one
+agent turn can make dozens of folder calls). An IP-level cap of 600/min sits
+above the per-user budget so a second tab does not hit IP first.
 
 ### CORS
 
