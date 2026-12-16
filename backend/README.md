@@ -177,6 +177,8 @@ stay on `anthropic:claude-haiku-4-5`, which needs `ANTHROPIC_API_KEY`.
 | `BIFROST_MODEL`       | default `provider/model` for every phase                       |
 | `BIFROST_USER_AGENT`  | anything that is not a stock SDK agent                         |
 | `BIFROST_MAX_TOKENS`  | `4096` — reasoning models need the headroom                    |
+| `SKILL_TRACKER_URL`   | optional; default `$BIFROST_BASE_URL/skill-usage`              |
+| `SKILL_TRACKER_KEY`   | optional; default Bifrost / per-turn gateway key               |
 
 The bare names from the gateway handout (`AUTH_HEADER`, `MODEL`, `MAX_TOKENS`,
 `USER_AGENT`) are accepted as fallbacks.
