@@ -23,9 +23,7 @@ function report(ok: boolean, label: string, detail = ""): void {
 
 function mask(secret: string): string {
   if (!secret) return "(unset)";
-  return secret.length <= 8
-    ? "*".repeat(secret.length)
-    : `${secret.slice(0, 4)}…${secret.slice(-4)}`;
+  return "set";
 }
 
 function checkEnv(): boolean {

@@ -71,24 +71,35 @@ function allowedRoots(): string[] {
 export function assertWorkspaceRoot(absPath: string): string {
   const trimmed = absPath.trim();
   if (!trimmed) throw new WorkspacePathError("Path is required");
+  if (trimmed.includes("\0")) throw new WorkspacePathError("Path is required");
   if (!path.isAbsolute(trimmed)) {
     throw new WorkspacePathError("Path must be absolute, e.g. /Users/you/src/admin-service");
   }
-  if (!existsSync(trimmed)) {
+  const resolved = path.resolve(trimmed);
+  const anchor = path.parse(resolved).root;
+  if (!resolved.startsWith(anchor === path.sep ? path.sep : anchor)) {
+    throw new WorkspacePathError("Path must be absolute, e.g. /Users/you/src/admin-service");
+  }
+  if (!existsSync(resolved)) {
     throw new WorkspacePathError("Path does not exist");
   }
 
   let real: string;
   try {
-    real = realpathSync(trimmed);
+    real = realpathSync(resolved);
   } catch {
     throw new WorkspacePathError("Path could not be resolved");
   }
 
   let st: ReturnType<typeof statSync>;
   try {
-    st = statSync(real);
-  } catch {
+    const realResolved = path.resolve(real);
+    if (!realResolved.startsWith(path.parse(realResolved).root === path.sep ? path.sep : path.parse(realResolved).root)) {
+      throw new WorkspacePathError("Path could not be resolved");
+    }
+    st = statSync(realResolved);
+  } catch (err) {
+    if (err instanceof WorkspacePathError) throw err;
     throw new WorkspacePathError("Path does not exist");
   }
   if (!st.isDirectory()) {

@@ -24,14 +24,23 @@ function decodeDdgHref(href: string): string {
 
 function decodeHtml(value: string): string {
   return value
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function isDuckDuckGoUrl(url: string): boolean {
+  try {
+    const host = new URL(url, "https://duckduckgo.com").hostname.toLowerCase();
+    return host === "duckduckgo.com" || host.endsWith(".duckduckgo.com");
+  } catch {
+    return false;
+  }
 }
 
 function parseHtmlHits(html: string, limit: number): WebHit[] {
@@ -42,7 +51,7 @@ function parseHtmlHits(html: string, limit: number): WebHit[] {
     const url = decodeDdgHref(decodeHtml(match[1] ?? ""));
     const title = decodeHtml(match[2] ?? "");
     const snippet = decodeHtml(match[3] ?? "");
-    if (!url || !title || url.includes("duckduckgo.com")) continue;
+    if (!url || !title || isDuckDuckGoUrl(url)) continue;
     hits.push({ title, url, snippet });
     if (hits.length >= limit) break;
   }

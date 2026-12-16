@@ -238,7 +238,7 @@ export function localChecks(snapshot: DoctorSnapshot): Check[] {
     checks.push(check(MODELS, "fail", "BIFROST_API_KEY", "unset"));
   } else {
     checks.push(check(MODELS, "ok", "BIFROST_BASE_URL", baseUrl));
-    checks.push(check(MODELS, "ok", "BIFROST_API_KEY", mask(apiKey)));
+    checks.push(check(MODELS, "ok", "BIFROST_API_KEY", "set"));
   }
 
   if (/^(node|undici|python-urllib)/i.test(userAgent)) {

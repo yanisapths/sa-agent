@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { config } from "../../config";
 import { gatewayHeaders } from "../../agents/model";
 import { HttpError } from "../httpError";
@@ -190,9 +190,11 @@ let envCache: { at: number; quota: GatewayQuota } | null = null;
 const credCaches = new Map<string, { at: number; quota: GatewayQuota }>();
 
 function cacheKey(cred: GatewayCredential): string {
-  return createHash("sha256")
-    .update(`${cred.baseUrl ?? ""}\n${cred.apiKey}`)
-    .digest("hex");
+  return scryptSync(
+    `${cred.baseUrl ?? ""}\n${cred.apiKey}`,
+    "sa-agent-gateway-quota",
+    32,
+  ).toString("hex");
 }
 
 async function readQuota(origin: string, headers: Record<string, string>): Promise<GatewayQuota> {

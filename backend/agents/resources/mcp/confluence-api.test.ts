@@ -54,35 +54,32 @@ describe("confluence docs query helpers", () => {
 
 describe("confluence folder reads", () => {
   test("opens a folder URL by listing its children", async () => {
-    const original = globalThis.fetch;
     const calls: string[] = [];
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input);
-      calls.push(url);
-      if (url.includes("/api/v2/folders/6589874548/direct-children")) {
-        return new Response(
-          JSON.stringify({
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        calls.push(url.pathname);
+        if (url.pathname.includes("/api/v2/folders/6589874548/direct-children")) {
+          return Response.json({
             results: [
               { id: "6589809863", type: "page", title: "SUB topic.request.document.prescreen.quality" },
               { id: "111", type: "folder", title: "Nested" },
             ],
             _links: {},
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (url.includes("/api/v2/folders/6589874548")) {
-        return new Response(JSON.stringify({ id: "6589874548", title: "APAL folder", type: "folder" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return new Response("missing", { status: 404 });
-    }) as typeof fetch;
+          });
+        }
+        if (url.pathname.includes("/api/v2/folders/6589874548")) {
+          return Response.json({ id: "6589874548", title: "APAL folder", type: "folder" });
+        }
+        return new Response("missing", { status: 404 });
+      },
+    });
 
     try {
       const text = await readConfluenceDocs(
-        { baseUrl: "https://ktbinnovation.atlassian.net/wiki", spaceKey: "APAL" },
+        { baseUrl: `http://127.0.0.1:${server.port}/wiki`, spaceKey: "APAL" },
         [
           "https://ktbinnovation.atlassian.net/wiki/spaces/APAL/folder/6589874548?atlOrigin=eyJpIjoiIn0",
         ],
@@ -94,33 +91,33 @@ describe("confluence folder reads", () => {
       expect(text).toContain("/spaces/APAL/folder/111");
       expect(calls.some((url) => url.includes("/rest/api/content/"))).toBe(false);
     } finally {
-      globalThis.fetch = original;
+      server.stop(true);
     }
   });
 
   test("opens a pasted page URL by id", async () => {
-    const original = globalThis.fetch;
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.includes("/rest/api/content/6589809863")) {
-        return new Response(
-          JSON.stringify({
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname.includes("/rest/api/content/6589809863")) {
+          return Response.json({
             id: "6589809863",
             type: "page",
             title: "SUB topic.request.document.prescreen.quality",
             space: { key: "APAL" },
             body: { export_view: { value: "<p>partitions 3</p>" } },
             _links: { webui: "/spaces/APAL/pages/6589809863/SUB+topic.request.document.prescreen.quality" },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response("missing", { status: 404 });
-    }) as typeof fetch;
+          });
+        }
+        return new Response("missing", { status: 404 });
+      },
+    });
 
     try {
       const text = await readConfluenceDocs(
-        { baseUrl: "https://ktbinnovation.atlassian.net/wiki", spaceKey: "APAL" },
+        { baseUrl: `http://127.0.0.1:${server.port}/wiki`, spaceKey: "APAL" },
         [
           "https://ktbinnovation.atlassian.net/wiki/spaces/APAL/pages/6589809863/SUB+topic.request.document.prescreen.quality?atlOrigin=eyJpIjoiIn0",
         ],
@@ -129,7 +126,7 @@ describe("confluence folder reads", () => {
       expect(text).toContain("partitions 3");
       expect(text).toContain("id: 6589809863");
     } finally {
-      globalThis.fetch = original;
+      server.stop(true);
     }
   });
 });

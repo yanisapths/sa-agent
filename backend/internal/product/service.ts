@@ -69,14 +69,24 @@ export function throwIfMissingTable(error: unknown): void {
   throwIfError(error);
 }
 
+function trimDashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === 45) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === 45) end -= 1;
+  return value.slice(start, end);
+}
+
 export function slugify(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
+  const slug = trimDashes(
+    trimDashes(
+      name
+        .slice(0, 200)
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[^a-z0-9]+/g, "-"),
+    ).slice(0, 40),
+  );
   if (!slug || slug === DEFAULT_PRODUCT_ID) return `product-${Date.now().toString(36)}`;
   return /^[a-z0-9]/.test(slug) ? slug : `p-${slug}`.slice(0, 40);
 }

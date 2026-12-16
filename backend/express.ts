@@ -1,6 +1,7 @@
 import "dotenv/config";
 import cors from "cors";
 import express from "express";
+import { rateLimit as expressRateLimit } from "express-rate-limit";
 import { config } from "./config";
 import { closePostgres } from "./database/postgres";
 import { assertDeploymentSafe } from "./internal/deployment";
@@ -32,6 +33,14 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "4mb" }));
+app.use(
+  expressRateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+  }),
+);
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true });
