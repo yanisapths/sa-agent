@@ -24,6 +24,7 @@ import {
   skillCatalogNote,
   skillDirective,
 } from "../internal/skill/runtime";
+import { reportSkillUsage } from "../internal/skill/usage";
 import { config } from "../config";
 import { chatModels } from "../internal/gateway/models";
 import {
@@ -652,6 +653,14 @@ async function chatHandler(
       assignedSkills = await listAssignedSkills(req.userId, agentId);
       if (skillRef) {
         selectedSkill = await resolveAssignedSkill(req.userId, agentId, skillRef);
+        if (selectedSkill) {
+          reportSkillUsage({
+            skill: selectedSkill.name,
+            trigger: "slash",
+            sessionId: threadId,
+            gateway,
+          });
+        }
       }
     } catch (err) {
       // Skills tables may not be migrated yet; only fail hard when the human
