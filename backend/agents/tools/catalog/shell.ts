@@ -17,9 +17,10 @@ export const shellTools = [
   defineTool({
     name: "run_shell",
     description:
-      "Run shell command(s) inside the attached local project folder. " +
+      "Run shell command(s) inside the attached local disk project folder. " +
       "Working directory defaults to the project root; optional cwd is relative to it. " +
-      "Requires a local disk folder (not a browser-attached folder). " +
+      "Requires Choose in Finder / a disk path — not a browser-attached folder. " +
+      "Unavailable when shell is missing from capabilities; then use workspace_ls / read_file and only call tools in your list. " +
       "Human approval is required before each call. " +
       "Use for builds, tests, git status, and other CLI diagnostics in the project.",
     schema: z.object({

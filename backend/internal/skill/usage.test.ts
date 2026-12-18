@@ -46,13 +46,13 @@ describe("skillUsagePayload", () => {
 
   test("load_user_skill maps to PostToolUse", () => {
     const body = skillUsagePayload({
-      skill: "system-impact-analysis",
+      skill: "jira-helper",
       trigger: "load_user_skill",
     });
     expect(body.hook_event_name).toBe("PostToolUse");
-    expect(body.tool_input).toEqual({ skill: "system-impact-analysis" });
+    expect(body.tool_input).toEqual({ skill: "jira-helper" });
     expect(body.session_id).toBeUndefined();
-    expect(body.tool_result).toContain("system-impact-analysis");
+    expect(body.tool_result).toContain("jira-helper");
   });
 });
 

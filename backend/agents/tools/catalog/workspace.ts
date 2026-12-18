@@ -22,8 +22,9 @@ export const workspaceTools = [
   defineTool({
     name: "workspace_ls",
     description:
-      "List files on the attached local disk project (the human's repo). " +
+      "List files in the attached project folder (disk or browser-attached). " +
       "Path is relative to the project root (e.g. internal/handler/voting). " +
+      "Prefer this or ls. Only call tools that appear in your tool list. " +
       "ls also sees this folder from / when a project is attached.",
     schema: z.object({
       path: z
@@ -47,8 +48,9 @@ export const workspaceTools = [
   defineTool({
     name: "workspace_read",
     description:
-      "Read a text file from the attached local disk project. " +
+      "Read a text file from the attached project folder (disk or browser-attached). " +
       "Path is relative to the project root. If the name is wrong, this returns the directory listing. " +
+      "Prefer this or read_file. Only call tools that appear in your tool list. " +
       "read_file also sees this folder (use /internal/handler/voting/foo.go).",
     schema: z.object({
       path: z
@@ -64,8 +66,9 @@ export const workspaceTools = [
   defineTool({
     name: "workspace_grep",
     description:
-      "Search file names and text contents in the attached local disk project. " +
-      "Case-insensitive. grep also sees this folder from / when a project is attached.",
+      "Search file names and text contents in the attached project folder (disk or browser-attached). " +
+      "Case-insensitive. Prefer this or grep. Only call tools that appear in your tool list. " +
+      "grep also sees this folder from / when a project is attached.",
     schema: z.object({
       pattern: z.string().min(1).describe("Text to search for"),
       path: z

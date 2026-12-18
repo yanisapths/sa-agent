@@ -54,6 +54,8 @@ export type ProductCapabilities = {
   docs: boolean;
   schemaIndex: boolean;
   repos: boolean;
+  /** Local-disk attached folder only — browser folders cannot execute shell. */
+  shell: boolean;
 };
 
 export type ConnectorStatus = {

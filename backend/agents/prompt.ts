@@ -37,6 +37,15 @@ export function chatAgentPrompt(caps: ProductCapabilities = ALL_CAPABILITIES): s
     "- Jira: only when they name a ticket or ask for Jira.",
   ].filter((line): line is string => line !== null);
 
+  if (caps.repos) {
+    bullets.push(
+      "- Attached folder: workspace_ls, workspace_read, workspace_grep (or ls / read_file / grep on Deep Agent). Only call tools that appear in your tool list.",
+    );
+  }
+  if (caps.shell) {
+    bullets.push("- Shell in the attached disk folder: run_shell (human approval).");
+  }
+
   return withNote(
     `You are a concise chat assistant. Reply with JSON.
 

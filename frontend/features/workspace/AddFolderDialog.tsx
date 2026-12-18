@@ -99,15 +99,15 @@ export function AddFolderDialog({
       .pickerMode()
       .then(({ finder }) => {
         if (cancelled) return;
-        // Prefer the browser picker so local and deployed create the same portable folders.
-        // Finder is only a fallback when this browser cannot open folders (e.g. Safari on Mac).
-        if (supportsBrowserFolders()) {
-          setKind("browser");
-          return;
-        }
+        // Prefer Finder when the backend is on this Mac so run_shell / real paths work.
+        // Browser picker is for deployed backends (or Safari, which has no folder picker).
         if (finder) {
           setKind("finder");
           void handlePick("finder");
+          return;
+        }
+        if (supportsBrowserFolders()) {
+          setKind("browser");
           return;
         }
         setError(BROWSER_FOLDER_UNSUPPORTED);
@@ -170,8 +170,8 @@ export function AddFolderDialog({
         </h2>
         <p className="mt-1 text-xs text-muted">
           {browser
-            ? "Choose a folder on this computer. The agent reads and edits it through this tab, so keep the tab open while it works."
-            : "Choose a folder in Finder. The backend must be running on this Mac."}
+            ? "Choose a folder on this computer. The agent reads and edits it through this tab (no shell). Keep the tab open while it works."
+            : "Choose a folder in Finder. The backend must be running on this Mac so shell, builds, and tests can run."}
         </p>
         <Button
           type="button"
