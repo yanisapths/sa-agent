@@ -131,7 +131,6 @@ export const PHASE: Record<Phase, PhaseContract> = {
     ],
     skills: [
       "/resources/skills/system-analyst/",
-      "/resources/skills/system-impact-analysis/",
       "/resources/skills/system-model/",
       "/resources/skills/jira/",
     ],
@@ -147,7 +146,6 @@ export const PHASE: Record<Phase, PhaseContract> = {
     skills: [
       "/resources/skills/planning/",
       "/resources/skills/solution-architect/",
-      "/resources/skills/system-impact-analysis/",
       "/resources/skills/system-model/",
       "/resources/skills/backend-code-review/",
     ],

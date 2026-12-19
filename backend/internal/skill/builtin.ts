@@ -6,8 +6,11 @@ import type { Skill } from "./types";
 /**
  * Built-in skills shipped with the agent. Always available for every user —
  * no Plugins upload or agent assignment required.
+ *
+ * Keep empty until a skill is intentionally shipped as built-in again.
+ * Frontend mirror: `frontend/features/skills/builtin.ts` → `BUILTIN_SKILLS`.
  */
-export const BUILTIN_SKILL_NAMES = ["system-impact-analysis"] as const;
+export const BUILTIN_SKILL_NAMES = [] as const;
 
 export type BuiltinSkillName = (typeof BUILTIN_SKILL_NAMES)[number];
 

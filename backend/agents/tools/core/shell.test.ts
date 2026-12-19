@@ -33,6 +33,8 @@ describe("runShell", () => {
       { configurable: { workspaceRoot: browserRoot("ws-1") } },
     );
     expect(result).toContain("not available for browser-attached folders");
+    expect(result).toContain("Choose in Finder");
+    expect(result).toContain("Only call tools that appear in your tool list");
   });
 
   test("runs a command jailed to the workspace root", async () => {

@@ -6,7 +6,7 @@ import { loadSkillBody } from "./skill";
 import type { ToolName } from "./tools";
 import { grantedTools } from "../internal/product/capabilities";
 
-/** Lookups: product docs, live schema, web, Jira. No filesystem, no specialists. */
+/** Lookups: product docs, live schema, web, Jira. Workspace tools when a folder is attached. */
 export const CHAT_TOOLS = [
   "search_docs",
   "get_doc_page",
@@ -22,6 +22,9 @@ export const CHAT_TOOLS = [
   "read_jira_user_story",
   "create_jira_ticket",
   "load_user_skill",
+  "workspace_ls",
+  "workspace_read",
+  "workspace_grep",
   "run_shell",
 ] as const satisfies readonly ToolName[];
 

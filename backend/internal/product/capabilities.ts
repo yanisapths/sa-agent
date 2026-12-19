@@ -1,4 +1,5 @@
 import type { Connection } from "../../contract/connection";
+import { isBrowserRoot } from "../workspace/source";
 import { currentConnections, resolveConnection } from "./connections";
 import type { ProductCapabilities, ResolvedProduct } from "./types";
 
@@ -16,8 +17,8 @@ export const CAPABILITY_TOOLS = {
     "workspace_read",
     "workspace_grep",
     "workspace_write",
-    "run_shell",
   ],
+  shell: ["run_shell"],
 } as const satisfies Record<keyof ProductCapabilities, readonly string[]>;
 
 export const ALL_CAPABILITIES: ProductCapabilities = {
@@ -25,6 +26,7 @@ export const ALL_CAPABILITIES: ProductCapabilities = {
   docs: true,
   schemaIndex: true,
   repos: true,
+  shell: true,
 };
 
 export function capabilitiesOf(
@@ -42,17 +44,20 @@ export function capabilitiesOf(
         return resolved.source === "browser" || product.docs.provider === "confluence";
       })();
 
+  const attached = opts.attachedRoot?.trim() || undefined;
   return {
     db: resolveConnection(product, "postgres", conns) !== undefined,
     docs,
     schemaIndex: Boolean(product.index.ddlCollection),
-    repos: Boolean(opts.attachedRoot) || product.repos.length > 0,
+    repos: Boolean(attached) || product.repos.length > 0,
+    // Shell needs a real cwd on the backend host — browser:// folders cannot.
+    shell: Boolean(attached && !isBrowserRoot(attached)),
   };
 }
 
 /** Stable, short, secret-free: safe to use in an agent cache key. */
 export function capabilitySignature(caps: ProductCapabilities): string {
-  return `db${+caps.db}docs${+caps.docs}idx${+caps.schemaIndex}repo${+caps.repos}`;
+  return `db${+caps.db}docs${+caps.docs}idx${+caps.schemaIndex}repo${+caps.repos}shell${+caps.shell}`;
 }
 
 const removedBy = (caps: ProductCapabilities): Set<string> => {
@@ -86,6 +91,12 @@ const NOTES: Record<keyof ProductCapabilities, string> = {
   repos:
     "This product has no repo attached. System-model and workspace tools are unavailable. " +
     "Do not claim to have read code: say no repo is attached, and ask the human to attach one when the answer depends on code.",
+  shell:
+    "run_shell is unavailable for this folder (browser-attached folders have no backend shell). " +
+    "Use ls / read_file / workspace_ls / workspace_read / workspace_grep instead. " +
+    "Only call tools that appear in your tool list. " +
+    "If you need build/test commands, read Makefile / package.json / .gitlab-ci.yml and say they were not executed. " +
+    "Ask the human to attach the folder with Choose in Finder when shell is required.",
 };
 
 /** Empty when nothing is missing, so a fully connected product's prompt is unchanged. */

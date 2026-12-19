@@ -21,8 +21,10 @@ const NO_FOLDER =
   "or mention @Projects/name.";
 
 const BROWSER_FOLDER =
-  "Shell is not available for browser-attached folders. Ask the human to attach a local " +
-  "disk project with Work in a folder.";
+  "Shell is not available for browser-attached folders. Use workspace_ls / workspace_read / " +
+  "ls / read_file instead. Only call tools that appear in your tool list. Read Makefile / package.json / " +
+  ".gitlab-ci.yml for build commands and say they were not executed. Ask the human to re-attach " +
+  "with Choose in Finder (backend on this Mac) when shell is required.";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 120_000;

@@ -6,6 +6,7 @@ import {
   listBuiltinSkills,
   mergeWithBuiltinSkills,
 } from "../skill/builtin";
+import { isHomeSkillId, listHomeSkills, mergeWithHomeSkills } from "../skill/home";
 import { parseOr422 } from "../skill/schema";
 import { getSkill, skillsOwnedBy } from "../skill/service";
 import type { Skill } from "../skill/types";
@@ -115,11 +116,11 @@ export async function assignSkillsToAgent(
   await getOwnedAgent(userId, agentId);
 
   const unique = [...new Set(skillIds)];
-  const builtinIds = unique.filter((id) => isBuiltinSkillId(id));
-  const userIds = unique.filter((id) => !isBuiltinSkillId(id));
-  // Built-ins are always assigned; ignore them in the upsert.
+  const lockedIds = unique.filter((id) => isBuiltinSkillId(id) || isHomeSkillId(id));
+  const userIds = unique.filter((id) => !isBuiltinSkillId(id) && !isHomeSkillId(id));
+  // Built-ins and home skills are always assigned; ignore them in the upsert.
   if (userIds.length === 0) {
-    if (builtinIds.length === 0) {
+    if (lockedIds.length === 0) {
       throw new HttpError(422, "skillIds must be non-empty");
     }
     return listAgentSkills(userId, agentId);
@@ -147,12 +148,18 @@ export async function assignSkillsToAgent(
 export async function listAgentSkills(userId: string, agentId: string): Promise<AgentSkill[]> {
   await getOwnedAgent(userId, agentId);
 
-  const { data, error } = await getSupabase()
-    .from(ASSIGN)
-    .select("agent_id, skill_id, assigned_at, skills(name)")
-    .eq("agent_id", agentId)
-    .order("assigned_at", { ascending: false });
-  throwIfMissing(error);
+  let data: unknown[] | null = [];
+  try {
+    const listed = await getSupabase()
+      .from(ASSIGN)
+      .select("agent_id, skill_id, assigned_at, skills(name)")
+      .eq("agent_id", agentId)
+      .order("assigned_at", { ascending: false });
+    throwIfMissing(listed.error);
+    data = listed.data;
+  } catch (err) {
+    if (!(err instanceof HttpError && err.status === 503)) throw err;
+  }
 
   const builtinNames = new Set(listBuiltinSkills(userId).map((skill) => skill.name));
   const userRows = ((data ?? []) as {
@@ -178,8 +185,16 @@ export async function listAgentSkills(userId: string, agentId: string): Promise<
     skillName: skill.name,
     assignedAt: skill.createdAt,
   }));
+  const homeRows: AgentSkill[] = listHomeSkills(userId)
+    .filter((skill) => !userRows.some((row) => row.skillName === skill.name))
+    .map((skill) => ({
+      agentId,
+      skillId: skill.id,
+      skillName: skill.name,
+      assignedAt: skill.createdAt,
+    }));
 
-  return [...builtinRows, ...userRows];
+  return [...builtinRows, ...homeRows, ...userRows];
 }
 
 export async function unassignSkill(
@@ -189,6 +204,9 @@ export async function unassignSkill(
 ): Promise<void> {
   if (isBuiltinSkillId(skillId)) {
     throw new HttpError(403, "Built-in skills cannot be unassigned");
+  }
+  if (isHomeSkillId(skillId)) {
+    throw new HttpError(403, "Home skills cannot be unassigned");
   }
   await getOwnedAgent(userId, agentId);
   const { data, error } = await getSupabase()
@@ -202,14 +220,23 @@ export async function unassignSkill(
   if (!data) throw new HttpError(404, "Assignment not found");
 }
 
-/** Full skill records assigned to the agent (for chat + detect). Includes built-ins. */
+function lockedAssignedSkills(userId: string): Skill[] {
+  return mergeWithHomeSkills(userId, listBuiltinSkills(userId));
+}
+
+/** Full skill records assigned to the agent (for chat + detect). Includes built-ins and home skills. */
 export async function listAssignedSkills(userId: string, agentId: string): Promise<Skill[]> {
-  const assignments = await listAgentSkills(userId, agentId);
-  const userIds = assignments
-    .map((row) => row.skillId)
-    .filter((id) => !isBuiltinSkillId(id));
-  const owned = userIds.length === 0 ? [] : await skillsOwnedBy(userId, userIds);
-  return mergeWithBuiltinSkills(userId, owned);
+  try {
+    const assignments = await listAgentSkills(userId, agentId);
+    const userIds = assignments
+      .map((row) => row.skillId)
+      .filter((id) => !isBuiltinSkillId(id) && !isHomeSkillId(id));
+    const owned = userIds.length === 0 ? [] : await skillsOwnedBy(userId, userIds);
+    return mergeWithHomeSkills(userId, mergeWithBuiltinSkills(userId, owned));
+  } catch (err) {
+    if (!(err instanceof HttpError && err.status === 503)) throw err;
+    return lockedAssignedSkills(userId);
+  }
 }
 
 /**

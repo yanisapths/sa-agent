@@ -20,6 +20,8 @@ import {
   listAssignedSkills,
   resolveAssignedSkill,
 } from "../internal/agent/service";
+import { listBuiltinSkills } from "../internal/skill/builtin";
+import { mergeWithHomeSkills } from "../internal/skill/home";
 import {
   skillCatalogNote,
   skillDirective,
@@ -415,17 +417,24 @@ async function assertThreadProduct(
 }
 
 function workspaceDirective(name: string, root: string): string {
-  const where = isBrowserRoot(root)
+  const browser = isBrowserRoot(root);
+  const where = browser
     ? `[Workspace: ${name}, a folder on the human's computer opened through their browser] `
     : `[Workspace: ${name} at ${root}] `;
-  const noHostPath = isBrowserRoot(root)
+  const noHostPath = browser
     ? `Use /path/from/repo/root. `
     : `Do not pass ${root}/… — use /path/from/repo/root. `;
+  const shell = browser
+    ? `run_shell is unavailable for browser-attached folders. ` +
+      `Only call tools that appear in your tool list — use ls / read_file / glob / grep / workspace_ls / workspace_read / workspace_grep. ` +
+      `For build/test commands, read Makefile / package.json / .gitlab-ci.yml and say they were not executed. `
+    : `run_shell runs commands in this folder (human approval). `;
   return (
     where +
     `The product repo is mounted as the agent's filesystem. ` +
     `ls, read_file, glob, and grep from / see this folder (e.g. ls /internal/handler/voting or glob with pattern **/*.go). ` +
     noHostPath +
+    shell +
     `If a name is wrong, ls the parent; spelling and case may differ (e.g. Redme.md). ` +
     `You can write this repo: edit_file or write_file (human approval). ` +
     `Never claim you have no filesystem or only paste a patch in chat JSON instead of editing. ` +
@@ -667,7 +676,7 @@ async function chatHandler(
       // explicitly asked for a skill.
       if (skillRef) throw err;
       if (!(err instanceof HttpError && err.status === 503)) throw err;
-      assignedSkills = [];
+      assignedSkills = mergeWithHomeSkills(req.userId, listBuiltinSkills(req.userId));
     }
     const catalogNote = selectedSkill
       ? undefined

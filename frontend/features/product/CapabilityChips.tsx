@@ -6,7 +6,11 @@ import { type CapabilityState } from "./capabilities";
 import { useProduct } from "./ProductProvider";
 import { type CapabilityKey } from "./types";
 
-const LABELS: { key: Exclude<CapabilityKey, "repos">; label: string; name: string }[] = [
+const LABELS: {
+  key: Exclude<CapabilityKey, "repos" | "shell">;
+  label: string;
+  name: string;
+}[] = [
   { key: "db", label: "DB", name: "Database" },
   { key: "docs", label: "Docs", name: "Confluence docs" },
   { key: "schemaIndex", label: "Index", name: "Schema index" },

@@ -1,0 +1,85 @@
+{
+  "skill_name": "golang-logging",
+  "evals": [
+    {
+      "id": 1,
+      "name": "log-once-pattern",
+      "prompt": "I have an error bubbling up through three layers: repository -> service -> handler. Should I log in each layer, or just one? Why?",
+      "expected_output": "Explain that logging in each layer creates noise and obscures the root cause. Recommend logging only at the boundary (handler layer) while wrapping errors in intermediate layers.",
+      "assertions": [
+        {
+          "name": "recommends_boundary_logging",
+          "description": "Recommends logging only at the handler level."
+        },
+        {
+          "name": "recommends_wrapping",
+          "description": "Recommends wrapping errors with context in intermediate layers."
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "structured-logging-vs-string-concat",
+      "prompt": "I have a Go application and I am writing logs like this: `slog.Info(\"user \" + username + \" deleted document \" + docID)`. Is this a good practice? If not, how can I improve it?",
+      "expected_output": "Explain that string concatenation in logs is bad for observability because it cannot be parsed or filtered easily by log aggregators. Suggest using structured key-value attributes with slog, showing an example with slog.String or key-value pairs.",
+      "assertions": [
+        {
+          "name": "identifies_parsing_issues",
+          "description": "Explains that string concatenation makes logs hard to search/parse in aggregators."
+        },
+        {
+          "name": "recommends_structured_key_values",
+          "description": "Recommends structured logging key-value pairs with slog."
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "log-severity-hygiene-4xx",
+      "prompt": "My service receives malformed API requests which fail JSON validation. Should I log these validation failures as Error logs? What is the standard pattern?",
+      "expected_output": "Explain that client-facing validation errors (HTTP 4xx errors) should not be logged at the Error level, as they are not actionable system failures and cause false alerts. Recommend logging them as Info or Debug.",
+      "assertions": [
+        {
+          "name": "explains_alerting_fatigue",
+          "description": "Explains that logging normal client errors as Error triggers false alerts."
+        },
+        {
+          "name": "recommends_info_or_debug_for_client_errors",
+          "description": "Recommends using Info or Debug level for user/client input validation errors."
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "slog-with-zap-backend",
+      "prompt": "Our project needs extreme performance and wants to use Uber's Zap library, but I want to write my code using the standard library's `log/slog` interface to avoid tight coupling. Is this possible, and how?",
+      "expected_output": "Explain that it is fully possible using the standard slog frontend combined with zap as the backend. Recommend using the official `go.uber.org/zap/exp/zapslog` package and its `NewHandler` function to bridge them.",
+      "assertions": [
+        {
+          "name": "mentions_zapslog_newhandler",
+          "description": "Explains or shows zapslog.NewHandler to bridge slog with Zap's core."
+        },
+        {
+          "name": "advises_standardizing_on_slog_frontend",
+          "description": "Advises keeping the standard slog interface in application layers to maintain framework independence."
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "high-volume-log-optimizations",
+      "prompt": "In a high-throughput Go microservice processing thousands of requests per second, standard logging is causing CPU spikes and blocking API response times. How would you optimize the standard slog logger to handle high log volume without blocking?",
+      "expected_output": "Explain that naive synchronous logging to stdout blocks under load. Recommend implementing buffered/asynchronous log writing (e.g. bufio.NewWriterSize with a flusher daemon) and using strongly-typed attributes (slog.LogAttrs with slog.String, slog.Int) to avoid heap allocations.",
+      "assertions": [
+        {
+          "name": "recommends_asynchronous_or_buffered_writing",
+          "description": "Explains or shows buffered/asynchronous writing (e.g., using bufio or background flusher)."
+        },
+        {
+          "name": "recommends_strongly_typed_attributes",
+          "description": "Recommends using slog.LogAttrs with strongly-typed constructors to eliminate allocations."
+        }
+      ]
+    }
+  ]
+}

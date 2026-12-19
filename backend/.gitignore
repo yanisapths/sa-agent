@@ -11,6 +11,7 @@
 
 # testing
 /coverage
+internal/skill/.tmp-home-skills-*
 
 # next.js
 /.next/

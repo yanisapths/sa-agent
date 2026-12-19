@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "golang-logging": {
+      "commit": "dcde1b3a7e4ce6cd686f84fdd4852629a67d73de",
+      "computedHash": "8474068de50566b54af8869da6678e2693569116ba21669aeef4e0eab860d64e",
+      "skillPath": "plugins/arise-backend/skills/golang-logging/SKILL.md",
+      "source": "https://gitdev.devops.krungthai.com/it-strategy/agent-skills.git",
+      "sourceType": "git",
+      "sourceUrl": "https://gitdev.devops.krungthai.com/it-strategy/agent-skills.git"
+    }
+  },
+  "version": 2
+}

@@ -21,7 +21,13 @@ export function effectiveCapabilities(
   browserKinds: readonly ConnectionKind[],
   isLocked: boolean,
 ): EffectiveCapabilities {
-  const result: EffectiveCapabilities = { db: "off", docs: "off", schemaIndex: "off", repos: "off" };
+  const result: EffectiveCapabilities = {
+    db: "off",
+    docs: "off",
+    schemaIndex: "off",
+    repos: "off",
+    shell: "off",
+  };
   if (!product) return result;
   for (const key of Object.keys(result) as CapabilityKey[]) {
     if (product.capabilities[key]) {

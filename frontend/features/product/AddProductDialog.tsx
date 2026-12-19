@@ -119,14 +119,17 @@ function AddProductFlow({ onClose }: { onClose: () => void }) {
     setNotice(null);
     setError(null);
     try {
-      // Prefer the browser picker so local and deployed create the same portable folders.
+      // Prefer Finder when the backend is on this Mac so run_shell / real paths work.
+      const { finder } = await workspaceService.pickerMode();
+      if (finder) {
+        await pickInFinder();
+        return;
+      }
       if (supportsBrowserFolders()) {
         await pickInBrowser();
         return;
       }
-      const { finder } = await workspaceService.pickerMode();
-      if (finder) await pickInFinder();
-      else throw new Error(BROWSER_FOLDER_UNSUPPORTED);
+      throw new Error(BROWSER_FOLDER_UNSUPPORTED);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not open the folder picker");
     } finally {
