@@ -358,7 +358,9 @@ export function Plugins() {
         {showSkills
           ? skills.map((skill) => {
               const isBuiltin = Boolean(skill.builtin);
-              const isAssigned = isBuiltin || assignedIds.has(skill.id);
+              const isHome = Boolean(skill.home);
+              const isLocked = isBuiltin || isHome;
+              const isAssigned = isLocked || assignedIds.has(skill.id);
               return (
                 <div
                   key={skill.id}
@@ -380,12 +382,17 @@ export function Plugins() {
                           Built-in
                         </span>
                       ) : null}
+                      {isHome ? (
+                        <span className="rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground/70">
+                          Home
+                        </span>
+                      ) : null}
                     </div>
                     <div className="truncate text-xs text-foreground/55">
-                      Skill · {isBuiltin ? "Built-in" : "By you"} · {skill.description}
+                      Skill · {isBuiltin ? "Built-in" : isHome ? "Home" : "By you"} · {skill.description}
                     </div>
                   </div>
-                  {isBuiltin ? null : (
+                  {isLocked ? null : (
                     <div className="relative">
                       <Button
                         type="button"

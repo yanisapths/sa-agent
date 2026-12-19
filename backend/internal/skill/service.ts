@@ -1,6 +1,7 @@
 import { getSupabase } from "../../database/supabase";
 import { HttpError, throwIfError } from "../httpError";
 import { isBuiltinSkillId, isBuiltinSkillName, mergeWithBuiltinSkills } from "./builtin";
+import { findHomeSkill, isHomeSkillId, mergeWithHomeSkills } from "./home";
 import { parseOr422, skillCreateSchema, skillUpdateSchema } from "./schema";
 import type {
   Skill,
@@ -174,26 +175,33 @@ export async function listSkills(userId: string, query: SkillListQuery): Promise
     listQuery = listQuery.or(`name.ilike.${q},description.ilike.${q}`);
   }
 
-  const [{ count, error: countError }, { data, error }] = await Promise.all([
-    countQuery,
-    listQuery,
-  ]);
-  throwIfMissing(countError);
-  throwIfMissing(error);
-
-  const rows = (data ?? []) as SkillRow[];
-  const links = await connectorIdsFor(rows.map((row) => row.id));
-  const userSkills = rows.map((row) => toSkill(row, links.get(row.id) ?? []));
-  // Built-ins are always listed (offset 0 page). Search applies to the merge.
+  let count = 0;
+  let userSkills: Skill[] = [];
+  try {
+    const [{ count: counted, error: countError }, { data, error }] = await Promise.all([
+      countQuery,
+      listQuery,
+    ]);
+    throwIfMissing(countError);
+    throwIfMissing(error);
+    count = counted ?? 0;
+    const rows = (data ?? []) as SkillRow[];
+    const links = await connectorIdsFor(rows.map((row) => row.id));
+    userSkills = rows.map((row) => toSkill(row, links.get(row.id) ?? []));
+  } catch (err) {
+    // Home skills still list when the upload tables have not been migrated.
+    if (!(err instanceof HttpError && err.status === 503)) throw err;
+  }
+  // Built-ins and home skills are always listed (offset 0 page). Search applies to the merge.
   if (query.offset > 0 || query.connectorId) {
     return {
       data: userSkills,
-      total: count ?? 0,
+      total: count,
       limit: query.limit,
       offset: query.offset,
     };
   }
-  let merged = mergeWithBuiltinSkills(userId, userSkills);
+  let merged = mergeWithHomeSkills(userId, mergeWithBuiltinSkills(userId, userSkills));
   if (query.search?.trim()) {
     const q = query.search.trim().toLowerCase();
     merged = merged.filter(
@@ -202,10 +210,10 @@ export async function listSkills(userId: string, query: SkillListQuery): Promise
         skill.description.toLowerCase().includes(q),
     );
   }
-  const builtinCount = merged.filter((skill) => skill.builtin).length;
+  const extraCount = merged.filter((skill) => skill.builtin || skill.home).length;
   return {
     data: merged.slice(0, query.limit),
-    total: (count ?? 0) + builtinCount,
+    total: count + extraCount,
     limit: query.limit,
     offset: query.offset,
   };
@@ -214,6 +222,11 @@ export async function listSkills(userId: string, query: SkillListQuery): Promise
 export async function getSkill(userId: string, skillId: string): Promise<Skill> {
   if (isBuiltinSkillId(skillId)) {
     const match = mergeWithBuiltinSkills(userId, []).find((skill) => skill.id === skillId);
+    if (!match) throw new HttpError(404, "Skill not found");
+    return match;
+  }
+  if (isHomeSkillId(skillId)) {
+    const match = findHomeSkill(userId, skillId);
     if (!match) throw new HttpError(404, "Skill not found");
     return match;
   }
@@ -234,6 +247,16 @@ export async function getSkillByName(userId: string, name: string): Promise<Skil
   if (isBuiltinSkillName(name)) {
     return mergeWithBuiltinSkills(userId, []).find((skill) => skill.name === name);
   }
+  try {
+    const uploaded = await getUploadedSkillByName(userId, name);
+    if (uploaded) return uploaded;
+  } catch (err) {
+    if (!(err instanceof HttpError && err.status === 503)) throw err;
+  }
+  return findHomeSkill(userId, name);
+}
+
+async function getUploadedSkillByName(userId: string, name: string): Promise<Skill | undefined> {
   const { data, error } = await getSupabase()
     .from(TABLE)
     .select("*")
@@ -254,6 +277,9 @@ export async function updateSkill(
 ): Promise<Skill> {
   if (isBuiltinSkillId(skillId)) {
     throw new HttpError(403, "Built-in skills cannot be edited");
+  }
+  if (isHomeSkillId(skillId)) {
+    throw new HttpError(403, "Home skills cannot be edited");
   }
   await getSkill(userId, skillId);
 
@@ -297,6 +323,9 @@ export async function updateSkill(
 export async function deleteSkill(userId: string, skillId: string): Promise<void> {
   if (isBuiltinSkillId(skillId)) {
     throw new HttpError(403, "Built-in skills cannot be deleted");
+  }
+  if (isHomeSkillId(skillId)) {
+    throw new HttpError(403, "Home skills cannot be deleted");
   }
   const { data, error } = await getSupabase()
     .from(TABLE)

@@ -199,8 +199,8 @@ export function ChatInput({
             description: skill?.description ?? `Use the /${row.skillName} skill`,
           });
         });
-        const listedBuiltinCommands = listed.data
-          .filter((skill) => skill.builtin)
+        const listedLockedCommands = listed.data
+          .filter((skill) => skill.builtin || skill.home)
           .map((skill) =>
             skillToSlashCommand({
               name: skill.name,
@@ -211,7 +211,7 @@ export function ChatInput({
           mergeSkillSlashCommands(
             mergeSkillSlashCommands(
               mergeSkillSlashCommands(BUILTIN_SLASH_COMMANDS, BUILTIN_SKILL_SLASH_COMMANDS),
-              listedBuiltinCommands,
+              listedLockedCommands,
             ),
             assignedCommands,
           ),

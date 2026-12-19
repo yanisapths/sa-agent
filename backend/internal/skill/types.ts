@@ -19,6 +19,8 @@ export type Skill = {
   updatedAt: string;
   /** Shipped with the agent — always assigned, not editable/deletable. */
   builtin?: boolean;
+  /** Loaded from ~/.agents/skills or ~/.claude/skills — always assigned, not editable. */
+  home?: boolean;
 };
 
 export type SkillCreateInput = {

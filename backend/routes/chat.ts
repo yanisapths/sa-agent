@@ -20,6 +20,8 @@ import {
   listAssignedSkills,
   resolveAssignedSkill,
 } from "../internal/agent/service";
+import { listBuiltinSkills } from "../internal/skill/builtin";
+import { mergeWithHomeSkills } from "../internal/skill/home";
 import {
   skillCatalogNote,
   skillDirective,
@@ -674,7 +676,7 @@ async function chatHandler(
       // explicitly asked for a skill.
       if (skillRef) throw err;
       if (!(err instanceof HttpError && err.status === 503)) throw err;
-      assignedSkills = [];
+      assignedSkills = mergeWithHomeSkills(req.userId, listBuiltinSkills(req.userId));
     }
     const catalogNote = selectedSkill
       ? undefined

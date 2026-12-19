@@ -80,7 +80,7 @@ internal/               artifact normalisation, errors, vault, artifactStore, wo
 | Schema docs | `search_schema_docs`                                                 | Last DDL ingest      |
 | Jira MCP    | `get_jira_ticket`, `read_jira_user_story`, `search_jira`, `create_jira_ticket` | Only on explicit ask |
 | Project folder | `ls` / `read_file` / `glob` / `grep` on the attached root; also `workspace_*` | Attached local path |
-| Skills      | `resources/skills/*/SKILL.md`                                        | On demand            |
+| Skills      | `resources/skills/*/SKILL.md`; Chat GUI also reads `~/.agents/skills` and `~/.claude/skills` | On demand            |
 | Memory      | `resources/AGENTS.md`                                                | Every turn           |
 | Session     | Per-`threadId` checkpointer                                          | Lifetime of process  |
 
@@ -286,6 +286,13 @@ Copy `agents/templates/SKILL.template.md` to
 a symlink — do not copy the file. The agent reads only the frontmatter
 at startup and loads the body when a task matches the description, so write the
 description as a trigger.
+
+On a local Chat GUI process, `POST /chat` also loads skill packages from
+`~/.agents/skills/*/SKILL.md` and `~/.claude/skills/*/SKILL.md`. Those home
+skills are always assigned, show up as `/name` in the composer, and load
+through `load_user_skill`. An uploaded skill with the same name wins. Set
+`SA_HOME_SKILLS=0` to turn the scan off. Hosted processes skip the scan
+unless `SA_HOME_SKILLS=1`.
 
 ## Jira MCP
 
